@@ -92,7 +92,7 @@
 2. กรอกข้อมูลเป้าหมาย:
    - **โปรเจกต์ (ไม่บังคับ):** เลือกโปรเจกต์ที่มีอยู่เพื่อกรอก Repo, Branch, Credential และ Template ตามค่าเริ่มต้นของโปรเจกต์ให้อัตโนมัติ (แก้ไขค่าเหล่านั้นต่อได้ก่อนกดสแกน)
    - **Git Repository URL:** วาง URL ของโปรเจกต์ที่ต้องการสแกน (รองรับ `https://` และ `ssh://` จาก GitHub, GitLab, Bitbucket หรือ Git ภายในองค์กร — **ห้ามฝัง `username:password@` หรือ Token ใน URL** เช่น `https://user:token@github.com/...` ให้บันทึกผ่าน Credentials Vault แทน; สำหรับ `ssh://` ระบุได้เฉพาะ username เช่น `ssh://git@host/org/repo.git` โดยห้ามใส่รหัสผ่านใน URL)
-   - **Branch:** เมื่อกรอก Git Repository URL แล้ว ระบบจะดึงรายการ Branch ทั้งหมดจาก Repo มาให้เลือกในรายการแบบ Dropdown อัตโนมัติ (ถ้า Repo เป็น Private ให้เลือก Credential ก่อน) หากดึงรายการไม่ได้ ช่องจะกลายเป็นช่องพิมพ์ชื่อ Branch เอง (เช่น `main`, `develop`)
+   - **Branch:** เมื่อกรอก Git Repository URL แล้ว ระบบจะดึงรายการ Branch ทั้งหมดจาก Repo มาให้เลือกในรายการแบบ Dropdown ที่ **พิมพ์ค้นหาชื่อ Branch ได้ทันที** (รองรับ repo ที่มีหลายสิบหรือหลายร้อย branch และใช้คีย์บอร์ดเลื่อนเลือกได้; ถ้า Repo เป็น Private ให้เลือก Credential ก่อน) หากดึงรายการไม่ได้ ช่องจะกลายเป็นช่องพิมพ์ชื่อ Branch เอง (เช่น `main`, `develop`)
    - **Git Credential:** เลือก Credential ที่บันทึกไว้ (เว้นว่างได้สำหรับ Public Repo)
    - **Ignore paths (ไม่บังคับ):** รายการไฟล์/โฟลเดอร์ที่ **ไม่ต้องดึงลง workspace และไม่ถูกสแกน** (หนึ่งบรรทัดต่อหนึ่ง path) เช่น `IPS/Layouts/UserManual/` หรือ `*.min.js` ใช้เมื่อ Clone ล้มด้วยข้อความ `Filename too long` (Linux จำกัดชื่อไฟล์ไม่เกิน 255 ไบต์ ภาษาไทยนับ 3 ไบต์ต่ออักษร) หรืออยากข้ามไฟล์ที่ไม่ใช่โค้ดของทีม
      - path ที่มี `/` นับจาก root ของ Repo (เช่น `docs/legacy`) ส่วนชื่อที่ไม่มี `/` (เช่น `*.min.js`, `vendor/`) จะตรงกับทุกระดับของโฟลเดอร์
