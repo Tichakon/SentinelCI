@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   credentials,
@@ -201,7 +201,11 @@ export async function registerScanRoutes(
       }
 
       const [jobs, findings] = await Promise.all([
-        db.select().from(scanJobs).where(eq(scanJobs.scanId, scan.id)),
+        db
+          .select()
+          .from(scanJobs)
+          .where(eq(scanJobs.scanId, scan.id))
+          .orderBy(asc(scanJobs.jobOrder), asc(scanJobs.stage), asc(scanJobs.jobName)),
         db.select().from(scanFindings).where(eq(scanFindings.scanId, scan.id)),
       ]);
 

@@ -163,6 +163,7 @@ export const scanJobs = pgTable('scan_jobs', {
     .references(() => scans.id, { onDelete: 'cascade' }),
   stage: text('stage').notNull(),
   jobName: text('job_name').notNull(),
+  jobOrder: integer('job_order').notNull().default(0),
   image: text('image').notNull(),
   status: text('status').notNull().default('pending'),
   exitCode: integer('exit_code'),

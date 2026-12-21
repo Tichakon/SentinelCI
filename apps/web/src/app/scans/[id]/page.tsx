@@ -16,6 +16,22 @@ import {
 } from '@/lib/api';
 import { EolStatusCard } from '@/components/EolStatusCard';
 import { formatLogEvent } from '@/lib/log-stream-format';
+import { groupJobsByStage, type StageAggregateStatus } from '@/lib/pipeline-stages';
+
+function stageDotClass(status: StageAggregateStatus): string {
+  switch (status) {
+    case 'success':
+      return 'bg-emerald-400';
+    case 'failed':
+      return 'bg-rose-400';
+    case 'running':
+      return 'bg-cyan-400 animate-pulse';
+    case 'cancelled':
+      return 'bg-amber-400';
+    default:
+      return 'bg-slate-500';
+  }
+}
 
 type ActiveTab = 'logs' | 'artifacts' | 'report';
 
@@ -84,6 +100,7 @@ export default function ScanDetailPage() {
 
   const [scan, setScan] = useState<ScanRecord | null>(null);
   const [jobs, setJobs] = useState<ScanJobRecord[]>([]);
+  const stageGroups = useMemo(() => groupJobsByStage(jobs), [jobs]);
   const [findings, setFindings] = useState<ScanFindingRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -613,11 +630,13 @@ export default function ScanDetailPage() {
         </div>
       ) : (
         <>
-          {/* Pipeline Stage / Job Status List */}
+          {/* Pipeline Stage / Job Status Diagram */}
           <div className="rounded-lg border border-slate-800 bg-surface-900 p-5">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-semibold text-white">Pipeline Stages &amp; Jobs</h2>
-              <span className="text-xs text-slate-400">{jobs.length} job(s)</span>
+              <span className="text-xs text-slate-400">
+                {stageGroups.length} stage(s) · {jobs.length} job(s)
+              </span>
             </div>
 
             {jobs.length === 0 ? (
@@ -625,46 +644,118 @@ export default function ScanDetailPage() {
                 No jobs have started yet. Waiting for worker pickup...
               </p>
             ) : (
-              <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-                {jobs.map((job) => (
-                  <div
-                    key={job.id}
-                    className="rounded-md border border-slate-800 bg-surface-950/80 p-3.5"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-xs font-semibold text-white">
-                        {job.jobName}
-                      </span>
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[11px] font-medium capitalize ${statusBadgeClass(
-                          job.status,
-                        )}`}
-                      >
-                        {job.status}
-                      </span>
-                    </div>
-                    <div className="mt-2 space-y-1 text-[11px] text-slate-400">
-                      <div>
-                        Stage: <span className="font-mono text-slate-200">{job.stage}</span>
-                      </div>
-                      <div className="truncate" title={job.image}>
-                        Image: <span className="font-mono text-slate-300">{job.image}</span>
-                      </div>
-                      {job.exitCode !== null && (
-                        <div>
-                          Exit Code:{' '}
-                          <span
-                            className={`font-mono font-semibold ${
-                              job.exitCode === 0 ? 'text-emerald-400' : 'text-rose-400'
-                            }`}
-                          >
-                            {job.exitCode}
-                          </span>
+              <div className="mt-4 overflow-x-auto pb-2">
+                <div className="flex flex-col md:flex-row md:items-start">
+                  {stageGroups.map((group, stageIdx) => (
+                    <React.Fragment key={group.stage}>
+                      <div className="w-full min-w-0 md:w-64 md:shrink-0">
+                        <div className="flex items-center justify-between gap-2 rounded-t-md border border-slate-700/80 bg-slate-900/90 px-3 py-2">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span
+                              className={`h-2 w-2 shrink-0 rounded-full ${stageDotClass(group.status)}`}
+                              aria-hidden="true"
+                            />
+                            <span
+                              className="truncate font-mono text-xs font-semibold text-white"
+                              title={group.stage}
+                            >
+                              {group.stage}
+                            </span>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <span className="text-[10px] text-slate-400">
+                              {group.completedCount}/{group.totalCount}
+                            </span>
+                            <span
+                              className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium capitalize ${statusBadgeClass(
+                                group.status,
+                              )}`}
+                            >
+                              {group.status}
+                            </span>
+                          </div>
                         </div>
+
+                        <div className="space-y-2 rounded-b-md border-x border-b border-slate-800 bg-surface-950/60 p-2.5">
+                          {group.jobs.map((job) => (
+                            <div
+                              key={job.id}
+                              className="rounded-md border border-slate-800 bg-surface-950 p-3"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span
+                                  className="min-w-0 truncate font-mono text-xs font-semibold text-white"
+                                  title={job.jobName}
+                                >
+                                  {job.jobName}
+                                </span>
+                                <span
+                                  className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium capitalize ${statusBadgeClass(
+                                    job.status,
+                                  )}`}
+                                >
+                                  {job.status}
+                                </span>
+                              </div>
+                              <div className="mt-1.5 space-y-1 text-[11px] text-slate-400">
+                                <div className="truncate" title={job.image}>
+                                  Image:{' '}
+                                  <span className="font-mono text-slate-300">{job.image}</span>
+                                </div>
+                                {job.exitCode !== null && (
+                                  <div>
+                                    Exit Code:{' '}
+                                    <span
+                                      className={`font-mono font-semibold ${
+                                        job.exitCode === 0 ? 'text-emerald-400' : 'text-rose-400'
+                                      }`}
+                                    >
+                                      {job.exitCode}
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      {stageIdx < stageGroups.length - 1 && (
+                        <>
+                          {/* Desktop horizontal stage connector */}
+                          <div
+                            className="hidden md:flex md:shrink-0 md:items-center md:self-start md:px-1.5 md:pt-3.5"
+                            aria-hidden="true"
+                          >
+                            <div className="h-0.5 w-5 bg-slate-700" />
+                            <svg
+                              className="h-3.5 w-3.5 -ml-1 text-slate-500"
+                              viewBox="0 0 16 16"
+                              fill="currentColor"
+                            >
+                              <path d="M6.22 3.22a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06-1.06L9.94 8 6.22 4.28a.75.75 0 0 1 0-1.06Z" />
+                            </svg>
+                          </div>
+
+                          {/* Mobile vertical stage connector */}
+                          <div
+                            className="flex flex-col items-center py-1 md:hidden"
+                            aria-hidden="true"
+                          >
+                            <div className="h-3 w-0.5 bg-slate-700" />
+                            <svg
+                              className="h-3.5 w-3.5 -mt-1 text-slate-500"
+                              viewBox="0 0 16 16"
+                              fill="currentColor"
+                            >
+                              <path d="M3.22 6.22a.75.75 0 0 1 1.06 0L8 9.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L3.22 7.28a.75.75 0 0 1 0-1.06Z" />
+                            </svg>
+                          </div>
+                        </>
                       )}
-                    </div>
-                  </div>
-                ))}
+                    </React.Fragment>
+                  ))}
+                </div>
               </div>
             )}
           </div>
