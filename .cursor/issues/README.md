@@ -18,6 +18,11 @@
 | [018](./018-semgrep-fingerprint-normalize-for-defectdojo.md) | ผล Semgrep ใน DefectDojo ผิด (Active 1 / Mitigated 280) เพราะ fingerprint เป็น `requires login` ซ้ำทุกข้อ — ปรับค่าฝั่ง worker ก่อนส่ง | S | เปิด |
 | [019](./019-defectdojo-test-button-false-negative.md) | ปุ่มทดสอบ DefectDojo แจ้ง 403 กับบัญชีที่ไม่ใช่ admin ทั้งที่ token ใช้ได้ — เปลี่ยน endpoint เป็น `/api/v2/product_types/` | S | เปิด |
 | [020](./020-live-log-shows-raw-json-events.md) | Live Log บนหน้า `/scans/[id]` แสดงเป็น JSON ดิบ (`{"type":"log",...}`) เพราะอ่านฟิลด์ผิด (`line`/`message` แทน `chunk`) — แก้ตัวแปลง event + เทสต์ | S | เปิด |
+| [024](./024-fix-git-import-crash-ssh-and-project-modals.md) | **P0 แก้บั๊กพังด่วน:** `GitImportModal` แครช (Rules of Hooks) + ลิงก์ `/credentials` 404 + ขาด `openssh-client` ใน Dockerfile + `ProjectFormModal` scroll & groups ใน `/projects/[id]` | S | เปิด — **P0 เร่งด่วน** |
+| [025](./025-hardening-sandbox-network-squid-and-policy-bypasses.md) | **P0 Security:** แยกเครือข่าย `scanner_jobs` ออกจาก `docker-proxy`/DB/Redis + เพิ่ม `-n` ใน Squid + ปิด symlink traversal + อุด Policy/`ignore-paths` bypass | M–L | เปิด — **P0 (ต้องขออนุมัติ Sandbox Policy)** |
+| [026](./026-api-idor-ownership-and-ssrf-hardening.md) | **P0 Security:** ปิดช่องโหว่ IDOR / สิทธิ์ข้ามผู้ใช้ (`credentials`, `scans`, `artifacts`, `engagement-report`, `templates`) + ปิด SSRF + ปฏิเสธ embedded credentials | M | เปิด — **P0 Security** |
+| [027](./027-worker-queue-cancel-recovery-and-template-sync-integrity.md) | **P1 Reliability:** แก้ `template-sources/:id/sync` เป็น upsert ใน transaction + Cancel active scan + Worker startup recovery + Circular symlink OOM + SSE leak + `sanitizeFileSegment` / `after_script` | M | เปิด — **P1 Reliability** |
+| [028](./028-report-parsers-accuracy-and-web-ux-fixes.md) | **P1 Accuracy & UX:** Trivy Secrets + EOL `eos`/prototype crash + SARIF defensive parse + `/scans/new` ignorePaths + หยุด SSE เมื่อสแกนจบ + Web UX polish | M | เปิด — **P1 Accuracy & UX** |
 
 ## จอดไว้ (Parked)
 | ข้อ | หัวข้อ | เหตุผล |
