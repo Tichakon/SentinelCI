@@ -112,13 +112,14 @@ export async function resetScanJobsForRun(
   await db.delete(scanJobs).where(eq(scanJobs.scanId, scanId));
 
   const jobRecordIds = new Map<string, string>();
-  for (const parsedJob of orderedJobs) {
+  for (const [index, parsedJob] of orderedJobs.entries()) {
     const [inserted] = await db
       .insert(scanJobs)
       .values({
         scanId,
         stage: parsedJob.stage,
         jobName: parsedJob.name,
+        jobOrder: index,
         image: parsedJob.image?.name ?? '',
         status: 'pending',
       })

@@ -171,7 +171,7 @@ describe('resetScanJobsForRun', () => {
           returning: async () => {
             expect(table).toBe(scanJobs);
             seq += 1;
-            events.push(`insert:${String(val.jobName)}`);
+            events.push(`insert:${String(val.jobName)}:${String(val.jobOrder)}`);
             return [{ id: `job-id-${seq}` }];
           },
         }),
@@ -179,13 +179,20 @@ describe('resetScanJobsForRun', () => {
     } as unknown as Database;
 
     const map = await resetScanJobsForRun(fakeDb, 'scan-retry', [
-      { name: 'semgrep', stage: 'test', image: { name: 'semgrep/semgrep:latest' } },
-      { name: 'trivy', stage: 'test', image: { name: 'aquasec/trivy:latest' } },
+      { name: 'semgrep', stage: 'sast', image: { name: 'semgrep/semgrep:latest' } },
+      { name: 'trivy', stage: 'sca', image: { name: 'aquasec/trivy:latest' } },
+      { name: 'gitleaks', stage: 'secrets', image: { name: 'zricethezav/gitleaks:latest' } },
     ]);
 
-    expect(events).toEqual(['delete', 'insert:semgrep', 'insert:trivy']);
+    expect(events).toEqual([
+      'delete',
+      'insert:semgrep:0',
+      'insert:trivy:1',
+      'insert:gitleaks:2',
+    ]);
     expect(map.get('semgrep')).toBe('job-id-1');
     expect(map.get('trivy')).toBe('job-id-2');
+    expect(map.get('gitleaks')).toBe('job-id-3');
   });
 });
 

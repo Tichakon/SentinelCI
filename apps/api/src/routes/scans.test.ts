@@ -42,7 +42,9 @@ interface FakeStore {
   scanJobs: Array<{
     id: string;
     scanId: string;
+    stage?: string;
     jobName: string;
+    jobOrder?: number;
     status: string;
     exitCode: number | null;
   }>;
@@ -164,9 +166,27 @@ function createFakeDb(store: FakeStore): Database {
           const promise = Promise.resolve().then(() => rows());
           return Object.assign(promise, {
             where: (c: unknown) => makeChain(c),
-            orderBy: () => ({
-              limit: (n: number) => Promise.resolve(rows().slice(0, n)),
-            }),
+            orderBy: (..._args: unknown[]) => {
+              const orderedRows = () => {
+                const list = [...rows()];
+                if (table === scanJobs) {
+                  list.sort((a, b) => {
+                    const ja = a as { jobOrder?: number; stage?: string; jobName?: string };
+                    const jb = b as { jobOrder?: number; stage?: string; jobName?: string };
+                    const orderDiff = (ja.jobOrder ?? 0) - (jb.jobOrder ?? 0);
+                    if (orderDiff !== 0) return orderDiff;
+                    const stageDiff = String(ja.stage ?? '').localeCompare(String(jb.stage ?? ''));
+                    if (stageDiff !== 0) return stageDiff;
+                    return String(ja.jobName ?? '').localeCompare(String(jb.jobName ?? ''));
+                  });
+                }
+                return list;
+              };
+              const orderedPromise = Promise.resolve().then(() => orderedRows());
+              return Object.assign(orderedPromise, {
+                limit: (n: number) => Promise.resolve(orderedRows().slice(0, n)),
+              });
+            },
             limit: (n: number) => Promise.resolve(rows().slice(0, n)),
           });
         };
@@ -438,6 +458,56 @@ describe('scan routes — ownership & IDOR protection', () => {
       await new Promise((r) => setTimeout(r, 30));
 
       expect(unsubscribe).toHaveBeenCalledTimes(1);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('returns scan jobs ordered deterministically by jobOrder', async () => {
+    const store = makeStore();
+    store.scanJobs = [
+      {
+        id: 'job-3',
+        scanId: SCAN_A_ID,
+        stage: 'report',
+        jobName: 'merge-report',
+        jobOrder: 2,
+        status: 'pending',
+        exitCode: null,
+      },
+      {
+        id: 'job-1',
+        scanId: SCAN_A_ID,
+        stage: 'sast',
+        jobName: 'semgrep-sast',
+        jobOrder: 0,
+        status: 'success',
+        exitCode: 0,
+      },
+      {
+        id: 'job-2',
+        scanId: SCAN_A_ID,
+        stage: 'sca',
+        jobName: 'trivy-fs',
+        jobOrder: 1,
+        status: 'running',
+        exitCode: null,
+      },
+    ];
+    const { app, tokenA } = await buildApp(store);
+    try {
+      const res = await app.inject({
+        method: 'GET',
+        url: `/api/scans/${SCAN_A_ID}`,
+        headers: { authorization: `Bearer ${tokenA}` },
+      });
+      expect(res.statusCode).toBe(200);
+      const body = res.json() as { jobs: Array<{ jobName: string; jobOrder?: number }> };
+      expect(body.jobs.map((j) => j.jobName)).toEqual([
+        'semgrep-sast',
+        'trivy-fs',
+        'merge-report',
+      ]);
     } finally {
       await app.close();
     }

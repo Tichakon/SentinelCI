@@ -118,6 +118,7 @@ export interface ScanJobRecord {
   scanId: string;
   stage: string;
   jobName: string;
+  jobOrder?: number;
   image: string;
   status: string;
   exitCode: number | null;
