@@ -1,9 +1,20 @@
 export { parseSarifSummary } from './sarif.js';
 export { parseReportAuto } from './detector.js';
 export { computeSeverityCounts } from './types.js';
+export { detectRepoEolFromFiles } from './eol.js';
+export { EOL_SNAPSHOT_DATE } from './eol-data.js';
 export type {
   Severity,
   NormalizedFinding,
   SeverityCounts,
   ParsedReportSummary,
 } from './types.js';
+export type {
+  EolEcosystem,
+  EolStatus,
+  EolItem,
+  EolReportCounts,
+  EolReport,
+  RepoFileInput,
+  DetectEolOptions,
+} from './eol.js';

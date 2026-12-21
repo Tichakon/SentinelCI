@@ -316,7 +316,27 @@ sonarqube-export:
 
 ---
 
-## 9. ปัญหาที่พบบ่อยและวิธีแก้ไข
+## 9. การตรวจจับ EOL / EOS ของ Runtime และ Base Image
+
+เมื่อ Worker ทำการ `git clone` เสร็จ ระบบจะตรวจสอบเวอร์ชันของเทคโนโลยีที่โปรเจกต์ใช้อยู่แบบอ่านไฟล์อย่างเดียว (ไม่รันโค้ดของ repo และไม่ต่ออินเทอร์เน็ตออกภายนอก) โดยใช้ข้อมูล Snapshot วันหมดอายุ (EOL / EOS) ที่ฝังในระบบ แล้วแสดงผลเป็นการ์ด **EOL / EOS Status** บนหน้า `/scans/[id]`
+
+- **ไฟล์และเทคโนโลยีที่รองรับ (ข้อมูลจาก `endoflife.date` แบบ Offline Snapshot — อัปเดตได้ด้วย `node scripts/update-eol-snapshot.mjs`):**
+  - **Node.js & JS/TS:** `package.json` (`engines.node`, `next`, `react`, `vue`, `@angular/core`, `nuxt`, `bootstrap`), `.nvmrc`, `.node-version`
+  - **Python:** `pyproject.toml` (`requires-python`, `django`), `requirements*.txt` (`django`), `.python-version`, `runtime.txt`
+  - **Go:** `go.mod` (`go`)
+  - **PHP:** `composer.json` (`php`, `laravel/framework`, `symfony/framework-bundle`)
+  - **Java:** `pom.xml` (`java.version`, `spring-boot-starter-parent`)
+  - **Ruby:** `.ruby-version`, `Gemfile` (`ruby`, `rails`)
+  - **Docker Base Image:** `Dockerfile*` (`FROM <image>:<tag>`) และ `docker-compose*.yml` (`image: <image>:<tag>`) เช่น `node`, `python`, `golang`, `php`, `ruby`, `eclipse-temurin`, `alpine`, `debian`, `ubuntu`, `postgres`, `mysql`, `mariadb`, `mongo`, `redis`, `nginx`
+- **สถานะที่แสดง:**
+  - **EOL (หมดอายุแล้ว):** เลยวันสิ้นสุดการสนับสนุน (End-of-Life) แล้ว
+  - **EOS เร็ว ๆ นี้:** จะหมดอายุภายใน **180 วัน** (~6 เดือน)
+  - **Supported:** ยังอยู่ในระยะสนับสนุน
+  - **Unknown:** ไม่พบข้อมูลวันหมดอายุของเวอร์ชันนี้ใน Snapshot (แสดงเพื่ออ้างอิงเท่านั้น)
+
+---
+
+## 10. ปัญหาที่พบบ่อยและวิธีแก้ไข
 
 | สถานะ / อาการ | สาเหตุที่เป็นไปได้ | วิธีแก้ไข |
 |---|---|---|

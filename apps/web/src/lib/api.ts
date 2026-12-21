@@ -64,6 +64,33 @@ export interface ScanSummaryCounts {
   total?: number;
 }
 
+export interface ScanEolItem {
+  ecosystem: 'nodejs' | 'python' | 'go' | 'php' | 'java' | 'ruby' | 'docker';
+  product: string;
+  displayName: string;
+  detectedVersion: string;
+  cycle: string | null;
+  status: 'eol' | 'eos-soon' | 'supported' | 'unknown';
+  eolDate: string | null;
+  eosDate: string | null;
+  daysUntilEol: number | null;
+  sourcePath: string;
+}
+
+export interface ScanEolReport {
+  snapshotDate: string;
+  checkedAt: string;
+  eosWarningDays: number;
+  counts: {
+    eol: number;
+    eosSoon: number;
+    supported: number;
+    unknown: number;
+    total: number;
+  };
+  items: ScanEolItem[];
+}
+
 export interface ScanRecord {
   id: string;
   projectId?: string | null;
@@ -76,6 +103,7 @@ export interface ScanRecord {
   mergedYaml: string | null;
   status: string;
   summaryCountsJson: ScanSummaryCounts | null;
+  eolReportJson?: ScanEolReport | null;
   defectdojoEngagementUrl: string | null;
   sonarqubeUrl: string | null;
   errorMessage: string | null;

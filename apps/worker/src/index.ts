@@ -34,6 +34,7 @@ import {
   extractSafeArtifacts,
   type DojoImportItem,
 } from './artifacts.js';
+import { analyzeWorkspaceEol } from './eol-scan.js';
 import { safeGitClone, type GitCloneCredentials } from './clone.js';
 import { loadConfig, type WorkerConfig } from './config.js';
 import {
@@ -434,6 +435,25 @@ async function handleRunScan(
       .update(scans)
       .set({ commitSha })
       .where(eq(scans.id, scanId));
+
+    try {
+      const eolReport = await analyzeWorkspaceEol(workspaceDir, 180);
+      await db
+        .update(scans)
+        .set({ eolReportJson: eolReport })
+        .where(eq(scans.id, scanId));
+      await publishEvent(redisPub, scanId, {
+        type: 'log',
+        jobName: 'clone',
+        stream: 'stdout',
+        chunk: `EOL/EOS check completed: ${eolReport.counts.eol} EOL, ${eolReport.counts.eosSoon} EOS soon (<=180d), ${eolReport.counts.supported} supported, ${eolReport.counts.unknown} unknown.\n`,
+      });
+    } catch (eolErr) {
+      console.warn(
+        `[worker] scan=${scanId} EOL/EOS analysis skipped:`,
+        eolErr instanceof Error ? eolErr.message : String(eolErr),
+      );
+    }
 
     let rawYaml: string;
     if (scan.templateId) {

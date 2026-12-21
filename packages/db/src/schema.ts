@@ -12,6 +12,33 @@ export interface ScanSummaryCounts {
   total?: number;
 }
 
+export interface ScanEolItem {
+  ecosystem: 'nodejs' | 'python' | 'go' | 'php' | 'java' | 'ruby' | 'docker';
+  product: string;
+  displayName: string;
+  detectedVersion: string;
+  cycle: string | null;
+  status: 'eol' | 'eos-soon' | 'supported' | 'unknown';
+  eolDate: string | null;
+  eosDate: string | null;
+  daysUntilEol: number | null;
+  sourcePath: string;
+}
+
+export interface ScanEolReport {
+  snapshotDate: string;
+  checkedAt: string;
+  eosWarningDays: number;
+  counts: {
+    eol: number;
+    eosSoon: number;
+    supported: number;
+    unknown: number;
+    total: number;
+  };
+  items: ScanEolItem[];
+}
+
 export interface ResourceLimitsConfig {
   cpuLimit?: number;
   memoryMb?: number;
@@ -117,6 +144,7 @@ export const scans = pgTable('scans', {
   mergedYaml: text('merged_yaml'),
   status: text('status').notNull().default('queued'),
   summaryCountsJson: jsonb('summary_counts_json').$type<ScanSummaryCounts>(),
+  eolReportJson: jsonb('eol_report_json').$type<ScanEolReport>(),
   defectdojoEngagementUrl: text('defectdojo_engagement_url'),
   sonarqubeUrl: text('sonarqube_url'),
   errorMessage: text('error_message'),
