@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -163,5 +163,18 @@ describe('ScanArtifactCollector — incremental per-job extraction', () => {
     expect(summary.findings).toHaveLength(2);
     expect(summary.dojoItems).toHaveLength(1);
     expect(summary.files.filter((f) => f === join(dest, 'sonarqube-issues.json'))).toHaveLength(1);
+  });
+
+  it('does not infinitely recurse or OOM when workspace contains circular directory symlinks', async () => {
+    const subDir = join(workspace, 'reports');
+    await mkdir(subDir, { recursive: true });
+    await writeFile(join(subDir, 'gitleaks.html'), '<h1>ok</h1>', 'utf8');
+
+    // Create a circular symlink inside reports pointing back to workspace root
+    const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+    await symlink(workspace, join(subDir, 'loop-to-root'), linkType);
+
+    const result = await extractSafeArtifacts(workspace, ['**/*.html'], dest);
+    expect(result.files).toEqual([join(dest, 'reports', 'gitleaks.html')]);
   });
 });

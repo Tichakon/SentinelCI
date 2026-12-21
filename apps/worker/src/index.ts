@@ -16,7 +16,6 @@ import {
   parseGitPatPayload,
   parseGitSshPayload,
   projects,
-  scanFindings,
   scanJobs,
   scans,
   systemPolicies,
@@ -48,6 +47,15 @@ import {
   removeScanContainers,
   runJobContainer,
 } from './runner.js';
+import {
+  ActiveScanRegistry,
+  finalizeScanIfNotCancelled,
+  insertScanFindingsInBatches,
+  parseCancelMessage,
+  recoverStaleRunningScans,
+  resetScanJobsForRun,
+  SCAN_CANCEL_CHANNEL,
+} from './lifecycle.js';
 import { extractSonarQubeUrlFromLog, toProjectSlug } from './sonarqube.js';
 import {
   createSafeLocalFileResolver,
@@ -338,6 +346,7 @@ async function handleRunScan(
   db: Database,
   docker: Docker,
   redisPub: Redis,
+  activeScans: ActiveScanRegistry,
 ): Promise<void> {
   const [scan] = await db
     .select()
@@ -349,22 +358,26 @@ async function handleRunScan(
     return;
   }
 
-  await db
-    .update(scans)
-    .set({
-      status: 'running',
-      startedAt: new Date(),
-      errorMessage: null,
-    })
-    .where(eq(scans.id, scanId));
+  const started = await finalizeScanIfNotCancelled(db, scanId, {
+    status: 'running',
+    startedAt: new Date(),
+    errorMessage: null,
+  });
+  if (!started) {
+    return;
+  }
 
   await publishEvent(redisPub, scanId, {
     type: 'status',
     status: 'running',
   });
 
+  const controller = activeScans.register(scanId);
   let workspaceDir: string | undefined;
   let secretsToMask: string[] = [];
+
+  const checkCancelled = async (): Promise<boolean> =>
+    controller.signal.aborted || isScanCancelled(db, scanId);
 
   try {
     const [policyRow] = await db
@@ -411,6 +424,14 @@ async function handleRunScan(
       resolvedSecrets.gitCreds,
       { ignorePaths },
     );
+
+    if (await checkCancelled()) {
+      await publishEvent(redisPub, scanId, {
+        type: 'status',
+        status: 'cancelled',
+      });
+      return;
+    }
 
     await db
       .update(scans)
@@ -487,24 +508,7 @@ async function handleRunScan(
     }
 
     const orderedJobs = orderJobsByStage(pipeline.stages, pipeline.jobs);
-    const jobRecordIds = new Map<string, string>();
-
-    for (const parsedJob of orderedJobs) {
-      const [inserted] = await db
-        .insert(scanJobs)
-        .values({
-          scanId,
-          stage: parsedJob.stage,
-          jobName: parsedJob.name,
-          image: parsedJob.image?.name ?? '',
-          status: 'pending',
-        })
-        .returning({ id: scanJobs.id });
-
-      if (inserted) {
-        jobRecordIds.set(parsedJob.name, inserted.id);
-      }
-    }
+    const jobRecordIds = await resetScanJobsForRun(db, scanId, orderedJobs);
 
     const scanArtifactsDir = join(config.artifactsDir, scanId);
     const logsDir = join(scanArtifactsDir, 'logs');
@@ -517,7 +521,7 @@ async function handleRunScan(
     let sonarqubeUrl: string | undefined;
 
     for (const parsedJob of orderedJobs) {
-      if (await isScanCancelled(db, scanId)) {
+      if (await checkCancelled()) {
         await publishEvent(redisPub, scanId, {
           type: 'status',
           status: 'cancelled',
@@ -586,6 +590,7 @@ async function handleRunScan(
         timeoutSec: jobTimeoutSec,
         secretsToMask,
         redisPub,
+        abortSignal: controller.signal,
       });
 
       const logPath = join(
@@ -593,6 +598,35 @@ async function handleRunScan(
         `${sanitizeFileSegment(parsedJob.name)}.log`,
       );
       await writeFile(logPath, result.log, 'utf8');
+
+      if (result.cancelled || (await checkCancelled())) {
+        if (jobRowId) {
+          await db
+            .update(scanJobs)
+            .set({
+              status: 'cancelled',
+              exitCode: result.exitCode,
+              logPath,
+              finishedAt: new Date(),
+            })
+            .where(eq(scanJobs.id, jobRowId));
+        }
+
+        await publishEvent(redisPub, scanId, {
+          type: 'job_status',
+          jobName: parsedJob.name,
+          stage: parsedJob.stage,
+          status: 'cancelled',
+          exitCode: result.exitCode,
+          timedOut: false,
+        });
+
+        await publishEvent(redisPub, scanId, {
+          type: 'status',
+          status: 'cancelled',
+        });
+        return;
+      }
 
       if (!sonarqubeUrl) {
         const extractedUrl = extractSonarQubeUrlFromLog(
@@ -653,23 +687,17 @@ async function handleRunScan(
       }
     }
 
+    if (await checkCancelled()) {
+      await publishEvent(redisPub, scanId, {
+        type: 'status',
+        status: 'cancelled',
+      });
+      return;
+    }
+
     const extracted = artifactCollector.getSummary();
 
-    await db.delete(scanFindings).where(eq(scanFindings.scanId, scanId));
-    if (extracted.findings.length > 0) {
-      await db.insert(scanFindings).values(
-        extracted.findings.map((finding) => ({
-          scanId,
-          tool: finding.tool,
-          severity: finding.severity,
-          title: finding.title,
-          filePath: finding.filePath ?? null,
-          line: finding.line ?? null,
-          ruleId: finding.ruleId ?? null,
-          description: finding.description ?? null,
-        })),
-      );
-    }
+    await insertScanFindingsInBatches(db, scanId, extracted.findings);
 
     const projectName = await resolveProjectName(db, scan.projectId);
     const manifest: DojoManifest = {
@@ -715,17 +743,18 @@ async function handleRunScan(
     const finalError =
       firstFailureMessage ?? (dojoError ? `DefectDojo sync error: ${dojoError}` : null);
 
-    await db
-      .update(scans)
-      .set({
-        status: finalStatus,
-        summaryCountsJson: extracted.counts,
-        defectdojoEngagementUrl: engagementUrl ?? null,
-        sonarqubeUrl: sonarqubeUrl ?? null,
-        errorMessage: finalError,
-        finishedAt: new Date(),
-      })
-      .where(eq(scans.id, scanId));
+    const finalized = await finalizeScanIfNotCancelled(db, scanId, {
+      status: finalStatus,
+      summaryCountsJson: extracted.counts,
+      defectdojoEngagementUrl: engagementUrl ?? null,
+      sonarqubeUrl: sonarqubeUrl ?? null,
+      errorMessage: finalError,
+      finishedAt: new Date(),
+    });
+
+    if (!finalized) {
+      return;
+    }
 
     await publishEvent(redisPub, scanId, {
       type: 'status',
@@ -735,24 +764,32 @@ async function handleRunScan(
       sonarqubeUrl: sonarqubeUrl ?? null,
     });
   } catch (err) {
+    if (await checkCancelled()) {
+      await publishEvent(redisPub, scanId, {
+        type: 'status',
+        status: 'cancelled',
+      });
+      return;
+    }
+
     const rawMsg = err instanceof Error ? err.message : String(err);
     const safeMsg = maskSecrets(rawMsg, secretsToMask);
 
-    await db
-      .update(scans)
-      .set({
-        status: 'failed',
-        errorMessage: safeMsg,
-        finishedAt: new Date(),
-      })
-      .where(eq(scans.id, scanId));
-
-    await publishEvent(redisPub, scanId, {
-      type: 'status',
+    const finalized = await finalizeScanIfNotCancelled(db, scanId, {
       status: 'failed',
-      error: safeMsg,
+      errorMessage: safeMsg,
+      finishedAt: new Date(),
     });
+
+    if (finalized) {
+      await publishEvent(redisPub, scanId, {
+        type: 'status',
+        status: 'failed',
+        error: safeMsg,
+      });
+    }
   } finally {
+    activeScans.unregister(scanId, controller);
     await removeScanContainers(docker, scanId).catch(() => {
       // Best-effort container cleanup
     });
@@ -834,6 +871,42 @@ async function main(): Promise<void> {
   const redisPub = new Redis(config.redisUrl, {
     maxRetriesPerRequest: null,
   });
+  const redisCancelSub = new Redis(config.redisUrl, {
+    maxRetriesPerRequest: null,
+  });
+  redisCancelSub.on('error', (err) => {
+    console.error('[worker] Redis cancel subscriber error:', err.message);
+  });
+
+  const activeScans = new ActiveScanRegistry();
+
+  redisCancelSub.on('message', (channel: string, message: string) => {
+    if (channel !== SCAN_CANCEL_CHANNEL) {
+      return;
+    }
+    const cancelScanId = parseCancelMessage(message);
+    if (!cancelScanId) {
+      return;
+    }
+    activeScans.cancel(cancelScanId);
+    void removeScanContainers(docker, cancelScanId).catch(() => {
+      // Best-effort immediate container termination on cancel
+    });
+  });
+  await redisCancelSub.subscribe(SCAN_CANCEL_CHANNEL);
+
+  // Recover any scans left stuck in 'running' from an earlier worker crash/restart
+  try {
+    const recoveredCount = await recoverStaleRunningScans(db, docker);
+    if (recoveredCount > 0) {
+      console.warn(`[worker] Recovered ${recoveredCount} stale running scan(s) on startup`);
+    }
+  } catch (err) {
+    console.error(
+      '[worker] Failed to recover stale running scans on startup:',
+      err instanceof Error ? err.message : String(err),
+    );
+  }
 
   const worker = new Worker<ScanJobPayload>(
     SCANS_QUEUE_NAME,
@@ -848,7 +921,7 @@ async function main(): Promise<void> {
         return;
       }
 
-      await handleRunScan(scanId, config, db, docker, redisPub);
+      await handleRunScan(scanId, config, db, docker, redisPub, activeScans);
     },
     {
       connection: workerConnection,
@@ -891,6 +964,12 @@ async function main(): Promise<void> {
     console.log(`[worker] Received ${signal}, shutting down...`);
     clearInterval(cleanupTimer);
     await worker.close();
+    try {
+      await redisCancelSub.unsubscribe(SCAN_CANCEL_CHANNEL);
+    } catch {
+      // Ignore during shutdown
+    }
+    redisCancelSub.disconnect();
     workerConnection.disconnect();
     redisPub.disconnect();
     await pool.end();

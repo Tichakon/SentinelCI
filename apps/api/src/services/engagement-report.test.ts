@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   extractEngagementId,
+  fetchDefectDojoEngagementData,
   renderEngagementReportCsv,
   renderEngagementReportHtml,
   renderEngagementReportPdf,
@@ -187,5 +188,76 @@ describe('renderEngagementReportCsv', () => {
     const lines = csv.slice(1).split('\r\n').filter(Boolean);
     expect(lines).toHaveLength(1);
     expect(lines[0].startsWith('Severity,Title')).toBe(true);
+  });
+});
+
+describe('fetchDefectDojoEngagementData — tests pagination', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('paginates /api/v2/tests/ beyond 100 tests and resolves tool names from later pages', async () => {
+    const page1Tests = Array.from({ length: 100 }, (_, i) => ({
+      id: i + 1,
+      title: `Test ${i + 1}`,
+      test_type_name: 'Semgrep JSON Report',
+    }));
+    const page2Tests = [
+      { id: 101, title: 'Trivy Late Test', test_type_name: 'Trivy Scan' },
+    ];
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/api/v2/engagements/42/')) {
+        return new Response(JSON.stringify({ id: 42, name: 'CI', product: 1 }), { status: 200 });
+      }
+      if (url.includes('/api/v2/products/1/')) {
+        return new Response(JSON.stringify({ id: 1, name: 'demo' }), { status: 200 });
+      }
+      if (url.includes('/api/v2/tests/')) {
+        if (url.includes('offset=100')) {
+          return new Response(
+            JSON.stringify({ count: 101, next: null, results: page2Tests }),
+            { status: 200 },
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            count: 101,
+            next: 'http://dojo.local/api/v2/tests/?engagement=42&limit=100&offset=100',
+            results: page1Tests,
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes('/api/v2/findings/')) {
+        return new Response(
+          JSON.stringify({
+            count: 1,
+            next: null,
+            results: [
+              {
+                id: 500,
+                title: 'CVE-2026-0001',
+                severity: 'High',
+                active: true,
+                test: 101,
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response('Not found', { status: 404 });
+    });
+
+    const data = await fetchDefectDojoEngagementData(
+      { url: 'http://dojo.local', apiToken: 'tok' },
+      42,
+    );
+
+    expect(data.tests).toHaveLength(101);
+    expect(data.findings).toHaveLength(1);
+    expect(data.findings[0]?.toolName).toBe('Trivy Scan');
   });
 });

@@ -1,4 +1,5 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
@@ -80,6 +81,13 @@ function makeStore(): FakeStore {
         id: 'job-a-1',
         scanId: SCAN_A_ID,
         jobName: 'semgrep',
+        status: 'completed',
+        exitCode: 0,
+      },
+      {
+        id: 'job-a-2',
+        scanId: SCAN_A_ID,
+        jobName: 'build / test',
         status: 'completed',
         exitCode: 0,
       },
@@ -238,6 +246,7 @@ beforeAll(async () => {
   process.env.ARTIFACTS_DIR = artifactsRoot;
   await mkdir(join(artifactsRoot, SCAN_A_ID, 'logs'), { recursive: true });
   await writeFile(join(artifactsRoot, SCAN_A_ID, 'logs', 'semgrep.log'), 'private-scan-log', 'utf8');
+  await writeFile(join(artifactsRoot, SCAN_A_ID, 'logs', 'build_test.log'), 'special-job-log', 'utf8');
 });
 
 afterAll(async () => {
@@ -365,6 +374,70 @@ describe('scan routes — ownership & IDOR protection', () => {
       });
       expect(embeddedCred.statusCode).toBe(400);
       expect(queueService.enqueueScan).not.toHaveBeenCalled();
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('reads job logs whose jobName has consecutive special characters using the same sanitizeFileSegment rule as worker', async () => {
+    const store = makeStore();
+    // Filter scanJobs by jobName as well in this test via a dedicated store with only the special job
+    store.scanJobs = [
+      {
+        id: 'job-a-2',
+        scanId: SCAN_A_ID,
+        jobName: 'build / test',
+        status: 'completed',
+        exitCode: 0,
+      },
+    ];
+    const { app, tokenA } = await buildApp(store);
+    try {
+      const res = await app.inject({
+        method: 'GET',
+        url: `/api/scans/${SCAN_A_ID}/jobs/${encodeURIComponent('build / test')}/logs`,
+        headers: { authorization: `Bearer ${tokenA}` },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json().log).toBe('special-job-log');
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('unsubscribes Redis subscriber when SSE client disconnects before subscribeScanLogs resolves', async () => {
+    const store = makeStore();
+    const { app, queueService, tokenA } = await buildApp(store);
+
+    const unsubscribe = vi.fn(async () => undefined);
+    let resolveSubscribe: ((fn: () => Promise<void>) => void) | undefined;
+    const subscribeStarted = new Promise<void>((resolve) => {
+      vi.mocked(queueService.subscribeScanLogs).mockImplementationOnce(() => {
+        resolve();
+        return new Promise<() => Promise<void>>((res) => {
+          resolveSubscribe = res;
+        });
+      });
+    });
+
+    const address = await app.listen({ port: 0, host: '127.0.0.1' });
+    try {
+      const req = http.get(`${address}/api/scans/${SCAN_A_ID}/logs/stream`, {
+        headers: { authorization: `Bearer ${tokenA}` },
+      });
+      req.on('error', () => {
+        // Expected when destroying the client socket mid-stream
+      });
+
+      await subscribeStarted;
+      // Client disconnects while subscribeScanLogs is still pending
+      req.destroy();
+      await new Promise((r) => setTimeout(r, 30));
+
+      resolveSubscribe?.(unsubscribe);
+      await new Promise((r) => setTimeout(r, 30));
+
+      expect(unsubscribe).toHaveBeenCalledTimes(1);
     } finally {
       await app.close();
     }
