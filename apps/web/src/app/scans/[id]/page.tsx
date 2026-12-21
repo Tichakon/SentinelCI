@@ -14,6 +14,7 @@ import {
   type ScanJobRecord,
   type ScanRecord,
 } from '@/lib/api';
+import { EolStatusCard } from '@/components/EolStatusCard';
 
 type ActiveTab = 'logs' | 'artifacts' | 'report';
 
@@ -481,7 +482,7 @@ export default function ScanDetailPage() {
                 rel="noopener noreferrer"
                 className="rounded-md bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-500"
               >
-                Open DefectDojo &nearr;
+                Open DefectDojo {'\u2197'}
               </a>
               <button
                 type="button"
@@ -517,7 +518,7 @@ export default function ScanDetailPage() {
               rel="noopener noreferrer"
               className="rounded-md bg-teal-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-500"
             >
-              Open SonarQube &nearr;
+              Open SonarQube {'\u2197'}
             </a>
           )}
 
@@ -632,6 +633,8 @@ export default function ScanDetailPage() {
               </div>
             )}
           </div>
+
+          {scan?.eolReportJson && <EolStatusCard report={scan.eolReportJson} />}
 
           {/* Tabs */}
           <div className="border-b border-slate-800">

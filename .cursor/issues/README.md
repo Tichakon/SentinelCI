@@ -9,7 +9,6 @@
 | ข้อ | หัวข้อ | ขนาด | สถานะ |
 |---|---|---|---|
 | [010](./010-project-standards-readiness-check.md) | ตรวจมาตรฐานโครงสร้างโปรเจกต์ (Project Readiness) — Phase A: job มาตรฐานใน Pipeline ส่งผลเป็น SARIF / Phase B: การ์ด Project Readiness ใน SentinelCI | L (แบ่ง 2 sessions) | เปิด — รอตอบคำถามเปิดก่อนเริ่ม Phase B |
-| [011](./011-eol-eos-detection.md) | ตรวจ EOL / EOS ของ Runtime, Base Image และ Framework ที่โปรเจกต์ใช้ แล้วแสดงผลบนหน้าผลสแกน | M (1–2 sessions) | เปิด — รอตอบคำถามเปิด 4 ข้อก่อนเริ่ม (แหล่งข้อมูล, เกณฑ์ EOS, ปลายทางผล, ecosystem รอบแรก) |
 
 ## จอดไว้ (Parked)
 | ข้อ | หัวข้อ | เหตุผล |
@@ -19,6 +18,7 @@
 ## เสร็จแล้ว (Done)
 | ข้อ | หัวข้อ | หมายเหตุ |
 |---|---|---|
+| [011](./done/011-eol-eos-detection.md) | ตรวจ EOL / EOS ของ Runtime, Base Image และ Framework ที่โปรเจกต์ใช้ แล้วแสดงผลบนหน้าผลสแกน | เพิ่ม offline snapshot จาก `endoflife.date` 26 เทคโนโลยี (`scripts/update-eol-snapshot.mjs`, `packages/report-summary/src/eol*.ts` + 6 unit tests), คอลัมน์ `scans.eol_report_json`, Worker scan แบบ read-only (`apps/worker/src/eol-scan.ts`), การ์ด **EOL / EOS Status** พร้อมลิงก์ `endoflife.date` บนหน้า `/scans/[id]`, อัปเดตคู่มือ `/guide` |
 | [009](./done/009-project-groups-and-git-repo-import.md) | Project Groups และนำเข้า Repository จาก Git Provider ด้วย Personal Access Token | เพิ่มตาราง `project_groups` + `projects.group_id`, API CRUD `/api/project-groups`, `POST /api/git/provider-repos` (GitHub/GitLab/Self-Hosted + SSRF guard + 7 unit tests), `POST /api/projects/bulk-import` (รองรับ Auto-group ตาม Namespace), UI `/projects` แบบ Filter Pills + Group Manager + Import Wizard (responsive 375px), อัปเดตคู่มือ `/guide` |
 | [008](./done/008-engagement-report-export.md) | ดาวน์โหลดรายงานระดับ Engagement หลายรูปแบบ (HTML / PDF / CSV) จาก SentinelCI | เพิ่ม `GET /api/scans/:id/engagement-report?format=html|pdf|csv` ดึงข้อมูลจาก DefectDojo API v2 (พร้อม pagination, XSS escape, CSV formula injection protection, UTF-8 BOM, PDF ด้วย `pdfkit` + 11 unit tests), ปุ่ม **Report HTML / PDF / CSV** บน `/scans/[id]`, ทดสอบ E2E กับ DefectDojo จริงและ ~375px แล้ว, อัปเดตคู่มือ `/guide` (ไม่ทำ Excel/JSON ตามที่ผู้ใช้เลือก) |
 | [007](./done/007-sonarqube-results-to-defectdojo.md) | ส่งผล SonarQube เข้า DefectDojo อัตโนมัติผ่าน Pipeline (Generic Findings Import จาก `sonarqube-issues.json`) | `sonarqube-issues.json` ไม่ถูกส่งเข้า DefectDojo มาก่อน → ตอนนี้ Worker สร้าง payload `dojo-generic.json` แล้วส่ง Test `SonarQube` อัตโนมัติ (+ retry, dedupe ด้วย key ของ SonarQube), E2E ผ่านกับ DefectDojo จริง, อัปเดตคู่มือ `/guide` |
