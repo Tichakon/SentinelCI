@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-22
+
+### Added
+- **Default Pipeline Template & Policy Seed:** Fresh deployments now seed a default security pipeline template and policy allowlists automatically (issue 030).
+- **Deterministic Stage & Job Ordering:** Pipeline Stages & Jobs render in a stable order with a stage-level connector diagram (issue 031).
+- **Project Repository Links & Dashboard Paging:** Repository links open in a new tab, the dashboard supports pagination, and the View Details layout wraps correctly on narrow screens (issue 032).
+- **Searchable Branch Picker:** The branch picker supports instant search and keyboard navigation (issue 033).
+
+### Fixed
+- **SSE Log Formatting:** Log and status events in the live stream are formatted for display instead of showing raw JSON (#020).
+- **Semgrep Fingerprint Normalization:** Duplicate or placeholder Semgrep fingerprints are normalized before DefectDojo import.
+
 ## [1.0.0] - 2026-12-22
 
 First stable release of **SentinelCI** — a standalone `.gitlab-ci.yml` security scanning platform running isolated Docker job containers with live logs, read-only report summaries, and DefectDojo / SonarQube integrations.
@@ -47,5 +59,6 @@ First stable release of **SentinelCI** — a standalone `.gitlab-ci.yml` securit
 - **Queue, Cancel & Template Sync Reliability:** Converted `template-sources/:id/sync` to transactional upsert preserving template UUIDs, implemented active scan cancellation via Redis + `AbortSignal`, added worker startup recovery for stale running scans, guarded against circular symlinks during artifact extraction, batched finding inserts, fixed SSE subscriber cleanup leaks, and fixed POSIX `sh` `set -e` handling with `after_script`.
 - **Report Parser Accuracy & Web UX:** Added Trivy `Secrets` parsing with secret redaction, skipped `PASS` misconfigurations, handled clean Trivy reports, hardened EOL prototype/version parsing and SARIF type checks, cleared dangling DefectDojo credential references on delete, installed `openssh-client` in `api`/`worker` images for `git_ssh`, and fixed modal/branch/SSE edge cases in the web UI.
 
-[Unreleased]: https://github.com/Tichakon/SentinelCI/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/Tichakon/SentinelCI/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/Tichakon/SentinelCI/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/Tichakon/SentinelCI/releases/tag/v1.0.0
