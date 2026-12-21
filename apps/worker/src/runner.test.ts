@@ -1,7 +1,7 @@
 import { PassThrough } from 'node:stream';
 import Docker from 'dockerode';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { runJobContainer } from './runner.js';
+import { buildShellScript, runJobContainer } from './runner.js';
 
 /**
  * Minimal fake of the dockerode surface used by runJobContainer.
@@ -204,5 +204,66 @@ describe('runJobContainer createContainer secret isolation', () => {
       SecurityOpt: ['no-new-privileges:true'],
       ReadonlyRootfs: true,
     });
+  });
+});
+
+describe('buildShellScript — POSIX set -e with after_script', () => {
+  it('keeps set -e active inside main commands without wrapping the subshell in ||', () => {
+    const script = buildShellScript(['echo before'], ['false', 'echo should-not-run'], ['echo after']);
+
+    // POSIX sh disables set -e inside any compound command on the left of ||
+    expect(script).not.toMatch(/\)\s*\|\|/);
+    expect(script).toContain('set +e');
+    expect(script).toContain('set -e');
+    expect(script).toContain('EXIT_CODE=$?');
+    expect(script).toContain('echo after');
+    expect(script).toContain('exit $EXIT_CODE');
+  });
+});
+
+describe('runJobContainer cancellation via AbortSignal', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('stops and removes container immediately when abortSignal fires', async () => {
+    const { docker, container } = fakeDocker({ waitNeverResolves: true });
+    const controller = new AbortController();
+
+    const pending = runJobContainer({
+      ...baseOptions,
+      docker,
+      abortSignal: controller.signal,
+    });
+
+    await vi.advanceTimersByTimeAsync(100);
+    controller.abort();
+    await vi.advanceTimersByTimeAsync(20_000);
+
+    await expect(pending).resolves.toMatchObject({
+      cancelled: true,
+      timedOut: false,
+    });
+    expect(container.stop).toHaveBeenCalled();
+    expect(container.remove).toHaveBeenCalledWith({ force: true });
+  });
+
+  it('returns cancelled immediately without creating container if abortSignal is already aborted', async () => {
+    const { docker } = fakeDocker({ waitNeverResolves: false });
+    const controller = new AbortController();
+    controller.abort();
+
+    const result = await runJobContainer({
+      ...baseOptions,
+      docker,
+      abortSignal: controller.signal,
+    });
+
+    expect(result).toMatchObject({ cancelled: true, timedOut: false });
+    expect(docker.createContainer).not.toHaveBeenCalled();
   });
 });

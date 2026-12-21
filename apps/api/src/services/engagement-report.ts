@@ -210,16 +210,34 @@ export async function fetchDefectDojoEngagementData(
     }
   }
 
-  const testsResp = await dojoGetJson<DojoPagedResponse<DojoTestResponse>>(
-    baseUrl,
-    config.apiToken,
-    `/api/v2/tests/?engagement=${engagementId}&limit=${PAGE_SIZE}`,
-  );
-  const tests: EngagementTestItem[] = (testsResp.results ?? []).map((t) => ({
-    id: t.id,
-    title: t.title?.trim() || t.test_type_name?.trim() || `Test #${t.id}`,
-    testTypeName: t.test_type_name?.trim() || 'Unknown Tool',
-  }));
+  const tests: EngagementTestItem[] = [];
+  let testOffset = 0;
+  const maxTests = 2000;
+  while (tests.length < maxTests) {
+    const testQuery = new URLSearchParams({
+      engagement: String(engagementId),
+      limit: String(PAGE_SIZE),
+      offset: String(testOffset),
+    });
+    const testsPage = await dojoGetJson<DojoPagedResponse<DojoTestResponse>>(
+      baseUrl,
+      config.apiToken,
+      `/api/v2/tests/?${testQuery.toString()}`,
+    );
+    const pageResults = testsPage.results ?? [];
+    for (const t of pageResults) {
+      if (tests.length >= maxTests) break;
+      tests.push({
+        id: t.id,
+        title: t.title?.trim() || t.test_type_name?.trim() || `Test #${t.id}`,
+        testTypeName: t.test_type_name?.trim() || 'Unknown Tool',
+      });
+    }
+    if (!testsPage.next || pageResults.length < PAGE_SIZE) {
+      break;
+    }
+    testOffset += PAGE_SIZE;
+  }
   const testMap = new Map<number, EngagementTestItem>(tests.map((t) => [t.id, t]));
 
   const findings: EngagementFindingItem[] = [];

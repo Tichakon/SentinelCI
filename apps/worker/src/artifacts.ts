@@ -131,6 +131,7 @@ async function collectFilesUnderDirectory(
   workspaceRealPath: string,
   dirPath: string,
   out: Set<string>,
+  visitedDirs: Set<string> = new Set(),
 ): Promise<void> {
   let dirRealPath: string;
   try {
@@ -142,6 +143,11 @@ async function collectFilesUnderDirectory(
   if (!isWithinRoot(workspaceRealPath, dirRealPath)) {
     return;
   }
+
+  if (visitedDirs.has(dirRealPath)) {
+    return;
+  }
+  visitedDirs.add(dirRealPath);
 
   const entries = await readdir(dirRealPath, { withFileTypes: true });
   for (const entry of entries) {
@@ -170,13 +176,13 @@ async function collectFilesUnderDirectory(
       if (targetStat?.isFile()) {
         out.add(targetReal);
       } else if (targetStat?.isDirectory()) {
-        await collectFilesUnderDirectory(workspaceRealPath, targetReal, out);
+        await collectFilesUnderDirectory(workspaceRealPath, targetReal, out, visitedDirs);
       }
       continue;
     }
 
     if (statInfo.isDirectory()) {
-      await collectFilesUnderDirectory(workspaceRealPath, entryPath, out);
+      await collectFilesUnderDirectory(workspaceRealPath, entryPath, out, visitedDirs);
     } else if (statInfo.isFile()) {
       out.add(entryPath);
     }

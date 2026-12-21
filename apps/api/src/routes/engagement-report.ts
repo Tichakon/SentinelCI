@@ -102,7 +102,14 @@ export async function registerEngagementReportRoutes(
             if (decrypted.startsWith('{')) {
               try {
                 const parsed = JSON.parse(decrypted) as Record<string, unknown>;
-                const candidate = parsed.token ?? parsed.apiToken ?? parsed.api_token;
+                const candidate =
+                  parsed.token ??
+                  parsed.apiToken ??
+                  parsed.api_token ??
+                  parsed.DEFECTDOJO_API_TOKEN ??
+                  parsed.pat ??
+                  parsed.password ??
+                  parsed.secret;
                 if (typeof candidate === 'string' && candidate.trim()) {
                   extracted = candidate.trim();
                 }

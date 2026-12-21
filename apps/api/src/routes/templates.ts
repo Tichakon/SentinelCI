@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { desc, eq } from 'drizzle-orm';
+import { desc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   credentials,
@@ -282,39 +282,89 @@ export async function registerTemplateRoutes(
         });
       }
 
-      await db.delete(templates).where(eq(templates.sourceId, source.id));
-
       const now = new Date();
-      const inserted =
-        syncResult.files.length > 0
-          ? await db
-              .insert(templates)
-              .values(
-                syncResult.files.map((file) => ({
-                  sourceId: source.id,
-                  folderPath: file.folderPath,
-                  name: file.name,
-                  yamlContent: file.yamlContent,
-                  commitSha: file.commitSha,
-                  updatedAt: now,
-                })),
-              )
-              .returning()
-          : [];
+      const { syncedTemplates, updatedSource } = await db.transaction(async (tx) => {
+        const existingRows = await tx
+          .select()
+          .from(templates)
+          .where(eq(templates.sourceId, source.id));
 
-      const [updatedSource] = await db
-        .update(templateSources)
-        .set({
-          lastCommitSha: syncResult.commitSha,
-          lastSyncedAt: now,
-        })
-        .where(eq(templateSources.id, source.id))
-        .returning();
+        const existingByKey = new Map<string, (typeof existingRows)[number]>();
+        for (const row of existingRows) {
+          existingByKey.set(`${row.folderPath}\0${row.name}`, row);
+        }
+
+        const matchedIds = new Set<string>();
+        const upserted: Array<(typeof existingRows)[number]> = [];
+        const toInsert: Array<{
+          sourceId: string;
+          folderPath: string;
+          name: string;
+          yamlContent: string;
+          commitSha: string;
+          updatedAt: Date;
+        }> = [];
+
+        for (const file of syncResult.files) {
+          const key = `${file.folderPath}\0${file.name}`;
+          const existing = existingByKey.get(key);
+          if (existing) {
+            matchedIds.add(existing.id);
+            const [updated] = await tx
+              .update(templates)
+              .set({
+                yamlContent: file.yamlContent,
+                commitSha: file.commitSha,
+                updatedAt: now,
+              })
+              .where(eq(templates.id, existing.id))
+              .returning();
+            if (updated) {
+              upserted.push(updated);
+            }
+          } else {
+            toInsert.push({
+              sourceId: source.id,
+              folderPath: file.folderPath,
+              name: file.name,
+              yamlContent: file.yamlContent,
+              commitSha: file.commitSha,
+              updatedAt: now,
+            });
+          }
+        }
+
+        if (toInsert.length > 0) {
+          const insertedRows = await tx
+            .insert(templates)
+            .values(toInsert)
+            .returning();
+          upserted.push(...insertedRows);
+        }
+
+        const staleIds = existingRows
+          .filter((row) => !matchedIds.has(row.id))
+          .map((row) => row.id);
+        if (staleIds.length > 0) {
+          await tx.delete(templates).where(inArray(templates.id, staleIds));
+        }
+
+        const [sourceRow] = await tx
+          .update(templateSources)
+          .set({
+            lastCommitSha: syncResult.commitSha,
+            lastSyncedAt: now,
+          })
+          .where(eq(templateSources.id, source.id))
+          .returning();
+
+        return { syncedTemplates: upserted, updatedSource: sourceRow };
+      });
 
       return reply.send({
         source: updatedSource,
-        syncedCount: inserted.length,
-        templates: inserted,
+        syncedCount: syncedTemplates.length,
+        templates: syncedTemplates,
       });
     },
   );

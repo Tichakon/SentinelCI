@@ -21,8 +21,8 @@ import { loadConfig } from '../config.js';
 
 const MAX_LOG_BYTES = 512 * 1024;
 
-function sanitizeFileSegment(value: string): string {
-  return value.replace(/[^a-zA-Z0-9._-]/g, '_');
+export function sanitizeFileSegment(value: string): string {
+  return value.replace(/[^a-zA-Z0-9._-]+/g, '_').slice(0, 120) || 'job';
 }
 
 /**
@@ -302,37 +302,71 @@ export async function registerScanRoutes(
         ...buildSseCorsHeaders(request.headers.origin),
       });
 
-      reply.raw.write(
-        `event: connected\ndata: ${JSON.stringify({ scanId: scan.id, status: scan.status })}\n\n`,
-      );
-
-      const unsubscribe = await queueService.subscribeScanLogs(
-        scan.id,
-        (message) => {
-          reply.raw.write(`data: ${message}\n\n`);
-        },
-      );
-
-      const heartbeat = setInterval(() => {
-        reply.raw.write(': heartbeat\n\n');
-      }, 15_000);
-
       let cleanedUp = false;
+      let unsubscribe: (() => Promise<void>) | undefined;
+      let heartbeat: NodeJS.Timeout | undefined;
+
       const cleanup = async () => {
         if (cleanedUp) {
           return;
         }
         cleanedUp = true;
-        clearInterval(heartbeat);
-        await unsubscribe();
+        if (heartbeat) {
+          clearInterval(heartbeat);
+          heartbeat = undefined;
+        }
+        if (unsubscribe) {
+          const fn = unsubscribe;
+          unsubscribe = undefined;
+          await fn().catch(() => {});
+        }
         if (!reply.raw.writableEnded) {
           reply.raw.end();
         }
       };
 
+      // Register close listeners BEFORE awaiting Redis subscribe to avoid leaking
+      // subscribers and heartbeat timers when the client disconnects mid-handshake.
       request.raw.on('close', () => {
         void cleanup();
       });
+      reply.raw.on('close', () => {
+        void cleanup();
+      });
+
+      reply.raw.write(
+        `event: connected\ndata: ${JSON.stringify({ scanId: scan.id, status: scan.status })}\n\n`,
+      );
+
+      let unsub: () => Promise<void>;
+      try {
+        unsub = await queueService.subscribeScanLogs(
+          scan.id,
+          (message) => {
+            if (!cleanedUp && !reply.raw.writableEnded) {
+              reply.raw.write(`data: ${message}\n\n`);
+            }
+          },
+        );
+      } catch {
+        await cleanup();
+        return;
+      }
+
+      if (cleanedUp || request.raw.destroyed || reply.raw.writableEnded) {
+        await unsub().catch(() => {});
+        await cleanup();
+        return;
+      }
+
+      unsubscribe = unsub;
+      heartbeat = setInterval(() => {
+        if (cleanedUp || reply.raw.writableEnded) {
+          void cleanup();
+          return;
+        }
+        reply.raw.write(': heartbeat\n\n');
+      }, 15_000);
     },
   );
 

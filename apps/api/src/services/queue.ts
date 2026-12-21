@@ -7,6 +7,7 @@ export interface ScanJobPayload {
 }
 
 export const SCANS_QUEUE_NAME = 'scans';
+export const SCAN_CANCEL_CHANNEL = 'scan-cancel';
 
 export function scanLogsChannel(scanId: string): string {
   return `scan-logs:${scanId}`;
@@ -53,6 +54,11 @@ export function createQueueService(redisUrl: string) {
         await job.remove();
       }
     }
+    // Notify any active worker immediately so it aborts and kills running containers
+    await connection.publish(
+      SCAN_CANCEL_CHANNEL,
+      JSON.stringify({ scanId }),
+    );
     await connection.publish(
       scanLogsChannel(scanId),
       JSON.stringify({
@@ -70,6 +76,9 @@ export function createQueueService(redisUrl: string) {
     const subscriber = new Redis(redisUrl, {
       maxRetriesPerRequest: null,
     });
+    subscriber.on('error', () => {
+      // Prevent unhandled ioredis error events from crashing the API process
+    });
     const channel = scanLogsChannel(scanId);
 
     subscriber.on('message', (ch: string, msg: string) => {
@@ -78,11 +87,23 @@ export function createQueueService(redisUrl: string) {
       }
     });
 
-    await subscriber.subscribe(channel);
+    try {
+      await subscriber.subscribe(channel);
+    } catch (err) {
+      subscriber.disconnect();
+      throw err;
+    }
 
+    let unsubscribed = false;
     return async () => {
+      if (unsubscribed) {
+        return;
+      }
+      unsubscribed = true;
       try {
         await subscriber.unsubscribe(channel);
+      } catch {
+        // Ignore unsubscribe error if connection already dropped
       } finally {
         subscriber.disconnect();
       }

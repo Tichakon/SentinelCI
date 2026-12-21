@@ -30,11 +30,13 @@ export interface RunJobContainerOptions {
   timeoutSec?: number;
   secretsToMask?: string[];
   redisPub?: Redis;
+  abortSignal?: AbortSignal;
 }
 
 export interface RunJobContainerResult {
   exitCode: number;
   timedOut: boolean;
+  cancelled: boolean;
   log: string;
 }
 
@@ -77,7 +79,7 @@ export function maskSecrets(input: string, secrets: string[]): string {
   return output;
 }
 
-function buildShellScript(
+export function buildShellScript(
   beforeScript: string[],
   script: string[],
   afterScript: string[],
@@ -91,13 +93,16 @@ function buildShellScript(
     return ['set -e', ...mainCommands].join('\n');
   }
 
+  // In POSIX sh, placing a subshell on the left of `||` disables `set -e`
+  // inside that subshell. Disable errexit in the outer shell, enable `set -e`
+  // inside the subshell, then capture `$?` directly before running after_script.
   return [
-    'set -e',
-    'EXIT_CODE=0',
-    '(',
-    ...mainCommands,
-    ') || EXIT_CODE=$?',
     'set +e',
+    '(',
+    'set -e',
+    ...mainCommands,
+    ')',
+    'EXIT_CODE=$?',
     ...cleanupCommands,
     'exit $EXIT_CODE',
   ].join('\n');
@@ -126,6 +131,15 @@ async function ensureImagePresent(docker: Docker, image: string): Promise<void> 
 export async function runJobContainer(
   options: RunJobContainerOptions,
 ): Promise<RunJobContainerResult> {
+  if (options.abortSignal?.aborted) {
+    return {
+      exitCode: 130,
+      timedOut: false,
+      cancelled: true,
+      log: '',
+    };
+  }
+
   const docker = options.docker ?? createDockerClient(options.dockerProxyHost);
   const secrets = (options.secretsToMask ?? []).filter(
     (value) => typeof value === 'string' && value.length >= 4,
@@ -230,7 +244,10 @@ export async function runJobContainer(
   let accumulatedBytes = 0;
   let truncated = false;
   let timedOut = false;
+  let cancelled = false;
   let timeoutHandle: NodeJS.Timeout | undefined;
+  let graceHandle: NodeJS.Timeout | undefined;
+  let onAbort: (() => void) | undefined;
 
   const handleChunk = (streamName: 'stdout' | 'stderr', raw: Buffer): void => {
     const masked = maskSecrets(raw.toString('utf8'), secrets);
@@ -289,20 +306,21 @@ export async function runJobContainer(
 
     await container.start();
 
-    // Resolves once the container is known to have exited. On timeout, a grace
-    // timer forces completion so a hung Docker `wait` call (observed behind the
-    // socket proxy) cannot leave the job stuck in `running` forever.
+    // Resolves once the container is known to have exited. On timeout or cancel,
+    // a grace timer forces completion so a hung Docker `wait` call (observed behind
+    // the socket proxy) cannot leave the job stuck in `running` forever.
     let forceFinish: () => void = () => undefined;
     const forcedExit = new Promise<{ StatusCode?: number }>((resolve) => {
       forceFinish = () => resolve({});
     });
 
-    timeoutHandle = setTimeout(() => {
-      timedOut = true;
-      setTimeout(forceFinish, TIMEOUT_KILL_GRACE_MS);
+    const stopOrKillContainer = (stopGraceSec: number): void => {
+      if (!graceHandle) {
+        graceHandle = setTimeout(forceFinish, TIMEOUT_KILL_GRACE_MS);
+      }
       void (async () => {
         try {
-          await container.stop({ t: 5 });
+          await container.stop({ t: stopGraceSec });
         } catch {
           try {
             await container.kill();
@@ -311,12 +329,46 @@ export async function runJobContainer(
           }
         }
       })();
-    }, timeoutSec * 1000);
+    };
+
+    onAbort = () => {
+      if (cancelled) {
+        return;
+      }
+      cancelled = true;
+      if (timeoutHandle) {
+        clearTimeout(timeoutHandle);
+        timeoutHandle = undefined;
+      }
+      stopOrKillContainer(2);
+    };
+
+    if (options.abortSignal) {
+      if (options.abortSignal.aborted) {
+        onAbort();
+      } else {
+        options.abortSignal.addEventListener('abort', onAbort, { once: true });
+      }
+    }
+
+    if (!cancelled) {
+      timeoutHandle = setTimeout(() => {
+        if (cancelled) {
+          return;
+        }
+        timedOut = true;
+        stopOrKillContainer(5);
+      }, timeoutSec * 1000);
+    }
 
     const waitPromise = container.wait() as Promise<{ StatusCode?: number }>;
     waitPromise.catch(() => undefined);
     const waitResult = await Promise.race([waitPromise, forcedExit]);
-    const exitCode = timedOut ? 124 : (waitResult.StatusCode ?? 1);
+    const exitCode = cancelled
+      ? 130
+      : timedOut
+        ? 124
+        : (waitResult.StatusCode ?? 1);
 
     // Give demuxed streams a brief tick to flush trailing output
     await new Promise<void>((resolve) => setTimeout(resolve, 50));
@@ -324,11 +376,18 @@ export async function runJobContainer(
     return {
       exitCode,
       timedOut,
+      cancelled,
       log: Buffer.concat(logChunks).toString('utf8'),
     };
   } finally {
     if (timeoutHandle) {
       clearTimeout(timeoutHandle);
+    }
+    if (graceHandle) {
+      clearTimeout(graceHandle);
+    }
+    if (options.abortSignal && onAbort) {
+      options.abortSignal.removeEventListener('abort', onAbort);
     }
     try {
       await container.remove({ force: true });

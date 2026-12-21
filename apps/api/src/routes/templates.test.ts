@@ -1,11 +1,22 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import jwt from '@fastify/jwt';
 import { templates, templateSources, type Database } from '@scanner/db';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as gitSync from '../services/git-sync.js';
 import { registerTemplateRoutes } from './templates.js';
+
+vi.mock('../services/git-sync.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../services/git-sync.js')>();
+  return {
+    ...actual,
+    syncTemplatesFromGit: vi.fn(),
+  };
+});
 
 const SOURCE_ID = '11111111-2222-4333-8444-555555555551';
 const TEMPLATE_ID = '11111111-2222-4333-8444-555555555552';
+const TEMPLATE_ID_REMOVED = '11111111-2222-4333-8444-555555555553';
+const CUSTOM_TEMPLATE_ID = '11111111-2222-4333-8444-555555555554';
 const MISSING_ID = '11111111-2222-4333-8444-555555555599';
 
 interface FakeStore {
@@ -30,74 +41,174 @@ interface FakeStore {
   }>;
 }
 
-function createFakeDb(store: FakeStore): Database {
+function extractIdsFromCond(cond: unknown): string[] {
+  const found: string[] = [];
+  const visit = (node: unknown) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      node.forEach(visit);
+      return;
+    }
+    const rec = node as Record<string, unknown>;
+    if (typeof rec.value === 'string' && /^[0-9a-f-]{36}$/i.test(rec.value)) {
+      found.push(rec.value);
+    } else if (Array.isArray(rec.value)) {
+      for (const item of rec.value) {
+        if (typeof item === 'string' && /^[0-9a-f-]{36}$/i.test(item)) {
+          found.push(item);
+        }
+      }
+    }
+    if (Array.isArray(rec.queryChunks)) {
+      rec.queryChunks.forEach(visit);
+    }
+  };
+  visit(cond);
+  return found;
+}
+
+function createFakeDb(store: FakeStore): { db: Database; transactionCount: () => number } {
+  let txCount = 0;
+  let seq = 10;
+
   const getList = (table: unknown) => {
     if (table === templateSources) return store.sources;
     if (table === templates) return store.templates;
     return [];
   };
 
-  return {
+  const filterByCond = <T extends { id: string; sourceId?: string | null }>(
+    list: T[],
+    cond: unknown,
+  ): T[] => {
+    const ids = extractIdsFromCond(cond);
+    if (ids.length === 0) return list;
+    const byId = list.filter((row) => ids.includes(row.id));
+    if (byId.length > 0) return byId;
+    return list.filter((row) => row.sourceId != null && ids.includes(row.sourceId));
+  };
+
+  const dbObj = {
     select: () => ({
       from: (table: unknown) => {
-        const list = getList(table);
+        const list = getList(table) as Array<{ id: string; sourceId?: string | null }>;
         const promise = Promise.resolve(list);
         return Object.assign(promise, {
           orderBy: async () => list,
-          where: (_cond: unknown) => ({
-            limit: async (_n: number) => list.slice(0, 1),
-          }),
+          where: (cond: unknown) => {
+            const matched = filterByCond(list, cond);
+            const wherePromise = Promise.resolve(matched);
+            return Object.assign(wherePromise, {
+              limit: async (n: number) => matched.slice(0, n),
+            });
+          },
         });
       },
     }),
+    insert: (table: unknown) => ({
+      values: (rawValues: Record<string, unknown> | Array<Record<string, unknown>>) => ({
+        returning: async () => {
+          const items = Array.isArray(rawValues) ? rawValues : [rawValues];
+          if (table === templates) {
+            const created = items.map((item) => {
+              seq += 1;
+              const row = {
+                id: `aaaaaaaa-bbbb-4ccc-8ddd-${String(seq).padStart(12, '0')}`,
+                sourceId: (item.sourceId as string | null) ?? null,
+                folderPath: String(item.folderPath ?? '/'),
+                name: String(item.name ?? ''),
+                yamlContent: String(item.yamlContent ?? ''),
+                commitSha: (item.commitSha as string | null) ?? null,
+                updatedAt: (item.updatedAt as Date) ?? new Date(),
+              };
+              store.templates.push(row);
+              return row;
+            });
+            return created;
+          }
+          return [];
+        },
+      }),
+    }),
     update: (table: unknown) => ({
       set: (values: Record<string, unknown>) => ({
-        where: (_cond: unknown) => ({
+        where: (cond: unknown) => ({
           returning: async () => {
-            const list = getList(table) as Array<Record<string, unknown>>;
-            if (list.length === 0) return [];
-            const updated = { ...list[0], ...values };
-            list[0] = updated;
-            return [updated];
+            const list = getList(table) as Array<{ id: string; sourceId?: string | null }>;
+            const matched = filterByCond(list, cond);
+            if (matched.length === 0) return [];
+            const updatedRows: Array<Record<string, unknown>> = [];
+            for (const row of matched) {
+              const idx = list.findIndex((item) => item.id === row.id);
+              if (idx !== -1) {
+                const updated = { ...list[idx], ...values };
+                list[idx] = updated;
+                updatedRows.push(updated);
+              }
+            }
+            return updatedRows;
           },
         }),
       }),
     }),
     delete: (table: unknown) => ({
-      where: (_cond: unknown) => {
+      where: (cond: unknown) => {
         const execDelete = () => {
           if (table === templates) {
-            const removed = [...store.templates];
-            store.templates = [];
-            return removed;
+            const matched = filterByCond(store.templates, cond);
+            const matchedIds = new Set(matched.map((r) => r.id));
+            store.templates = store.templates.filter((r) => !matchedIds.has(r.id));
+            return matched;
           }
           if (table === templateSources) {
-            const removed = [...store.sources];
-            store.sources = [];
+            const matched = filterByCond(store.sources, cond);
+            const matchedIds = new Set(matched.map((r) => r.id));
+            store.sources = store.sources.filter((r) => !matchedIds.has(r.id));
             // Simulate FK ON DELETE SET NULL on remaining templates
-            store.templates = store.templates.map((t) => ({ ...t, sourceId: null }));
-            return removed;
+            store.templates = store.templates.map((t) =>
+              t.sourceId && matchedIds.has(t.sourceId) ? { ...t, sourceId: null } : t,
+            );
+            return matched;
           }
           return [];
         };
 
-        const promise = Promise.resolve().then(() => execDelete());
+        let cached: Array<{ id: string }> | null = null;
+        const runOnce = () => {
+          if (cached === null) {
+            cached = execDelete();
+          }
+          return cached;
+        };
+
+        const promise = Promise.resolve().then(() => runOnce());
         return Object.assign(promise, {
-          returning: async () => execDelete().map((r) => ({ id: r.id })),
+          returning: async () => runOnce().map((r) => ({ id: r.id })),
         });
       },
     }),
-  } as unknown as Database;
+    transaction: async <T>(fn: (tx: Database) => Promise<T>): Promise<T> => {
+      txCount += 1;
+      return fn(dbObj as unknown as Database);
+    },
+  };
+
+  return {
+    db: dbObj as unknown as Database,
+    transactionCount: () => txCount,
+  };
 }
 
 async function buildApp(store: FakeStore): Promise<{
   app: FastifyInstance;
   token: string;
   memberToken: string;
+  transactionCount: () => number;
 }> {
   const app = Fastify();
   await app.register(jwt, { secret: 'test-secret-for-templates' });
-  await registerTemplateRoutes(app, createFakeDb(store), '0'.repeat(64));
+  const { db, transactionCount } = createFakeDb(store);
+  await registerTemplateRoutes(app, db, '0'.repeat(64));
   await app.ready();
   const token = app.jwt.sign({
     id: '00000000-0000-4000-8000-000000000001',
@@ -109,7 +220,7 @@ async function buildApp(store: FakeStore): Promise<{
     email: 'member@example.com',
     role: 'member',
   });
-  return { app, token, memberToken };
+  return { app, token, memberToken, transactionCount };
 }
 
 function makeSampleStore(): FakeStore {
@@ -303,6 +414,83 @@ describe('template & template-source routes', () => {
         },
       });
       expect(validateRes.statusCode).toBe(200);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('upserts synced templates inside a transaction preserving existing UUIDs and deleting only removed ones', async () => {
+    const store = makeSampleStore();
+    store.templates.push(
+      {
+        id: TEMPLATE_ID_REMOVED,
+        sourceId: SOURCE_ID,
+        folderPath: '/sec',
+        name: 'obsolete.yml',
+        yamlContent: 'stages:\n  - old\n',
+        commitSha: 'abcdef1234',
+        updatedAt: new Date(),
+      },
+      {
+        id: CUSTOM_TEMPLATE_ID,
+        sourceId: null,
+        folderPath: '/custom',
+        name: 'my-custom.yml',
+        yamlContent: 'stages:\n  - custom\n',
+        commitSha: null,
+        updatedAt: new Date(),
+      },
+    );
+
+    vi.mocked(gitSync.syncTemplatesFromGit).mockResolvedValueOnce({
+      commitSha: 'deadbeef99',
+      files: [
+        {
+          folderPath: '/sec',
+          name: 'trivy.yml',
+          yamlContent: 'stages:\n  - security\n# updated\n',
+          commitSha: 'deadbeef99',
+        },
+        {
+          folderPath: '/sec',
+          name: 'semgrep.yml',
+          yamlContent: 'stages:\n  - sast\n',
+          commitSha: 'deadbeef99',
+        },
+      ],
+    });
+
+    const { app, token, transactionCount } = await buildApp(store);
+    try {
+      const res = await app.inject({
+        method: 'POST',
+        url: `/api/template-sources/${SOURCE_ID}/sync`,
+        headers: { authorization: `Bearer ${token}` },
+      });
+
+      expect(res.statusCode).toBe(200);
+      expect(transactionCount()).toBe(1);
+
+      const body = res.json();
+      expect(body.syncedCount).toBe(2);
+      expect(body.source.lastCommitSha).toBe('deadbeef99');
+
+      // Existing template keeps its original UUID and gets updated content
+      const updatedTrivy = store.templates.find((t) => t.name === 'trivy.yml');
+      expect(updatedTrivy?.id).toBe(TEMPLATE_ID);
+      expect(updatedTrivy?.yamlContent).toContain('# updated');
+      expect(updatedTrivy?.commitSha).toBe('deadbeef99');
+
+      // New template is inserted
+      const newSemgrep = store.templates.find((t) => t.name === 'semgrep.yml');
+      expect(newSemgrep).toBeDefined();
+      expect(newSemgrep?.sourceId).toBe(SOURCE_ID);
+
+      // Removed template from this source is deleted
+      expect(store.templates.find((t) => t.id === TEMPLATE_ID_REMOVED)).toBeUndefined();
+
+      // Custom template (sourceId: null) is untouched
+      expect(store.templates.find((t) => t.id === CUSTOM_TEMPLATE_ID)).toBeDefined();
     } finally {
       await app.close();
     }
