@@ -10,10 +10,14 @@
 2. **สมัครสมาชิก / เข้าสู่ระบบ** ด้วย Email และ Password ของคุณ
    - ผู้ใช้คนแรกของระบบจะได้รับสิทธิ์ **Admin** อัตโนมัติ (จัดการ Security Policy, Egress/Image Allowlist, เชื่อมต่อ DefectDojo, สร้าง/แก้ไข/ลบ/Sync Template ส่วนกลาง และเข้าถึง Credential กับประวัติการสแกนทั้งหมดในระบบได้)
    - ผู้ใช้คนถัดไปจะเป็น **Member** (จัดการ Credential, โปรเจกต์ และประวัติการสแกนของตนเองเท่านั้น — ไม่สามารถดู แก้ไข ลบ หรือนำ Credential / ผลสแกน / Logs / Artifacts / รายงานของผู้อื่นไปใช้งานได้ และใช้งานหน้า Template ได้แบบอ่านและตรวจสอบ YAML อย่างเดียว)
-3. **การตั้งค่า Egress Allowlist (สำหรับ Admin):**
-   - ในส่วน **Security Policy & Execution Limits** → **Egress Allowlist** สามารถระบุโดเมนภายนอกที่อนุญาตให้ Job Container ออกไปเชื่อมต่อได้ (บรรทัดละ 1 โดเมน เช่น `.semgrep.dev`, `registry.npmjs.org`, `github.com`)
+3. **ค่าเริ่มต้นเมื่อติดตั้งระบบใหม่ (Default Policy & Default Template):**
+   - เมื่อเปิดใช้งาน SentinelCI ครั้งแรกบนฐานข้อมูลว่าง ระบบจะสร้าง **Security Policy เริ่มต้น** และ **Default Pipeline Template** (`/default/default-security-pipeline.yml` ครอบคลุม Semgrep SAST, Trivy SCA, Gitleaks Secrets, SonarQube Scan และรายงาน HTML) ให้อัตโนมัติ โดยจะไม่เขียนทับค่าที่ Admin แก้ไขหรือ Template ที่ลบไปแล้วในภายหลัง
+   - **Image Allowlist เริ่มต้น:** `returntocorp/semgrep:*`, `aquasec/trivy:*`, `zricethezav/gitleaks:*`, `sonarsource/sonar-scanner-cli:*`, `python:3.12-alpine`
+   - **Egress Allowlist เริ่มต้น:** `.semgrep.dev`, `mirror.gcr.io`
+4. **การตั้งค่า Egress Allowlist (สำหรับ Admin):**
+   - ในส่วน **Security Policy & Execution Limits** → **Egress Allowlist** สามารถระบุโดเมนภายนอกที่อนุญาตให้ Job Container ออกไปเชื่อมต่อได้ (บรรทัดละ 1 โดเมน เช่น `.semgrep.dev`, `mirror.gcr.io`, `registry.npmjs.org`)
    - เมื่อกดบันทึก ระบบจะตรวจสอบรูปแบบโดเมน (ปฏิเสธ IP Address, CIDR, `localhost` และ Wildcard `*`) แล้วซิงก์ไปยัง `egress-proxy` (Squid) อัตโนมัติภายในประมาณ **3–5 วินาที** โดยไม่ต้อง restart container
-   - หากเว้นว่างไว้ ระบบจะใช้รายการโดเมนเริ่มต้นของเครื่องมือสแกน (`.semgrep.dev`, `.aquasecurity.github.io`, `ghcr.io`, `pkg-containers.githubusercontent.com`, `mirror.gcr.io`, `registry.npmjs.org`)
+   - หากเว้นว่างไว้ ระบบจะใช้รายการโดเมนเริ่มต้นสำรองของเครื่องมือสแกน (`.semgrep.dev`, `.aquasecurity.github.io`, `ghcr.io`, `pkg-containers.githubusercontent.com`, `mirror.gcr.io`, `registry.npmjs.org`)
 
 ---
 

@@ -11,6 +11,7 @@ import { registerScanRoutes } from './routes/scans.js';
 import { registerScanArtifactRoutes } from './routes/scan-artifacts.js';
 import { registerEngagementReportRoutes } from './routes/engagement-report.js';
 import { registerSettingsRoutes, syncEgressAllowlistFromDb } from './routes/settings.js';
+import { seedDefaultSystemData } from './services/bootstrap-defaults.js';
 import { registerProjectRoutes } from './routes/projects.js';
 import { registerProjectGroupRoutes } from './routes/project-groups.js';
 import { registerGitRoutes } from './routes/git.js';
@@ -49,6 +50,7 @@ export async function buildServer() {
   await registerProjectGroupRoutes(app, db);
   await registerGitRoutes(app, db, config.masterEncryptionKey);
   await registerSettingsRoutes(app, db, config.egressAllowlistFile);
+  await seedDefaultSystemData(db, app.log);
   await syncEgressAllowlistFromDb(db, config.egressAllowlistFile, app.log);
 
   app.addHook('onClose', async () => {
