@@ -743,12 +743,14 @@ export const api = {
     search?: string;
     page?: number;
     perPage?: number;
+    fetchAll?: boolean;
   }) {
     return apiFetch<{
       repos: DiscoveredGitRepo[];
       page: number;
       perPage: number;
       hasMore: boolean;
+      truncated?: boolean;
     }>('/api/git/provider-repos', {
       method: 'POST',
       body: JSON.stringify(payload),

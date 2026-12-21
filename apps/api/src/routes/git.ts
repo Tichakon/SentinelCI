@@ -31,6 +31,7 @@ const providerReposSchema = z.object({
   search: z.string().trim().max(120).optional(),
   page: z.number().int().min(1).max(100).optional().default(1),
   perPage: z.number().int().min(1).max(100).optional().default(50),
+  fetchAll: z.boolean().optional().default(false),
 });
 
 export async function registerGitRoutes(
@@ -130,6 +131,7 @@ export async function registerGitRoutes(
           search: parsed.data.search,
           page: parsed.data.page,
           perPage: parsed.data.perPage,
+          fetchAll: parsed.data.fetchAll,
         });
 
         const existingProjects = await db
@@ -161,6 +163,7 @@ export async function registerGitRoutes(
           page: result.page,
           perPage: result.perPage,
           hasMore: result.hasMore,
+          truncated: result.truncated,
         });
       } catch (err) {
         return reply.code(502).send({
