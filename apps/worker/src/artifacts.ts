@@ -328,6 +328,25 @@ export class ScanArtifactCollector {
                   tool: parsed.tool,
                 });
               }
+            } else if (parsed.dojoUploadJson && parsed.defectDojoScanType) {
+              // Source format needs normalization before uploading to DefectDojo (e.g. Semgrep
+              // reports emitted without login where every fingerprint is "requires login").
+              // Keep the original artifact untouched for user download.
+              const suffix = parsed.dojoUploadSuffix ?? '.dojo-normalized.json';
+              const normalizedTarget = resolve(
+                dirname(targetPath),
+                `${basename(targetPath, extname(targetPath))}${suffix}`,
+              );
+              if (isWithinRoot(destRealPath, normalizedTarget)) {
+                await writeFileAtomic(normalizedTarget, parsed.dojoUploadJson);
+                entryFiles.push(normalizedTarget);
+                entryDojoItems.push({
+                  filePath: normalizedTarget,
+                  relativePath: relative(destRealPath, normalizedTarget).split(sep).join('/'),
+                  scanType: parsed.defectDojoScanType,
+                  tool: parsed.tool,
+                });
+              }
             } else if (parsed.defectDojoScanType) {
               entryDojoItems.push({
                 filePath: targetPath,

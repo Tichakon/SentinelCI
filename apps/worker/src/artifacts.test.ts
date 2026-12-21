@@ -89,6 +89,88 @@ describe('extractSafeArtifacts — SonarQube to DefectDojo Generic Findings', ()
 
     expect(result.dojoItems).toEqual([]);
   });
+
+  it('writes a normalized Semgrep file for DefectDojo without modifying the original artifact', async () => {
+    const rawSemgrep = JSON.stringify({
+      version: '1.90.0',
+      errors: [],
+      results: [
+        {
+          check_id: 'js.xss',
+          path: 'src/a.ts',
+          start: { line: 10, col: 2 },
+          extra: { message: 'XSS A', severity: 'ERROR', fingerprint: 'requires login' },
+        },
+        {
+          check_id: 'js.xss',
+          path: 'src/b.ts',
+          start: { line: 20, col: 4 },
+          extra: { message: 'XSS B', severity: 'ERROR', fingerprint: 'requires login' },
+        },
+      ],
+    });
+    await writeFile(join(workspace, 'semgrep.json'), rawSemgrep, 'utf8');
+
+    const result = await extractSafeArtifacts(workspace, ['semgrep.json'], dest);
+
+    expect(result.dojoItems).toEqual([
+      {
+        filePath: join(dest, 'semgrep.dojo-normalized.json'),
+        relativePath: 'semgrep.dojo-normalized.json',
+        scanType: 'Semgrep JSON Report',
+        tool: 'Semgrep',
+      },
+    ]);
+
+    // Original file stays untouched for user download
+    const original = await readFile(join(dest, 'semgrep.json'), 'utf8');
+    expect(original).toBe(rawSemgrep);
+
+    // Normalized file has unique hashes
+    const normalized = JSON.parse(
+      await readFile(join(dest, 'semgrep.dojo-normalized.json'), 'utf8'),
+    ) as { results: Array<{ extra: { fingerprint: string } }> };
+    expect(normalized.results[0]!.extra.fingerprint).toMatch(/^[a-f0-9]{64}$/);
+    expect(normalized.results[1]!.extra.fingerprint).toMatch(/^[a-f0-9]{64}$/);
+    expect(normalized.results[0]!.extra.fingerprint).not.toBe(
+      normalized.results[1]!.extra.fingerprint,
+    );
+  });
+
+  it('queues the original Semgrep report when fingerprints are already real and unique', async () => {
+    const rawSemgrep = JSON.stringify({
+      version: '1.90.0',
+      errors: [],
+      results: [
+        {
+          check_id: 'js.xss',
+          path: 'src/a.ts',
+          start: { line: 10, col: 2 },
+          extra: { message: 'XSS A', severity: 'ERROR', fingerprint: 'real-fp-a' },
+        },
+        {
+          check_id: 'js.xss',
+          path: 'src/b.ts',
+          start: { line: 20, col: 4 },
+          extra: { message: 'XSS B', severity: 'ERROR', fingerprint: 'real-fp-b' },
+        },
+      ],
+    });
+    await writeFile(join(workspace, 'semgrep.json'), rawSemgrep, 'utf8');
+
+    const result = await extractSafeArtifacts(workspace, ['semgrep.json'], dest);
+
+    expect(result.dojoItems).toEqual([
+      {
+        filePath: join(dest, 'semgrep.json'),
+        relativePath: 'semgrep.json',
+        scanType: 'Semgrep JSON Report',
+        tool: 'Semgrep',
+      },
+    ]);
+    const entries = await readdir(dest);
+    expect(entries).toEqual(['semgrep.json']);
+  });
 });
 
 describe('ScanArtifactCollector — incremental per-job extraction', () => {

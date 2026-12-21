@@ -106,6 +106,121 @@ describe('parseReportAuto', () => {
     });
   });
 
+  it('normalizes Semgrep fingerprints when set to "requires login" and produces deterministic unique hashes', () => {
+    const semgrep = {
+      version: '1.90.0',
+      errors: [],
+      results: [
+        {
+          check_id: 'javascript.express.security.audit.xss',
+          path: 'src/routes/search.ts',
+          start: { line: 27, col: 5 },
+          extra: {
+            message: 'XSS 1',
+            severity: 'ERROR',
+            fingerprint: 'requires login',
+            lines: 'requires login',
+          },
+        },
+        {
+          check_id: 'javascript.express.security.audit.xss',
+          path: 'src/routes/search.ts',
+          start: { line: 42, col: 9 },
+          extra: {
+            message: 'XSS 2',
+            severity: 'ERROR',
+            fingerprint: 'requires login',
+            lines: 'requires login',
+          },
+        },
+      ],
+    };
+
+    const raw = JSON.stringify(semgrep);
+    const first = parseReportAuto(raw, 'semgrep.json');
+    const second = parseReportAuto(raw, 'semgrep.json');
+
+    expect(first?.defectDojoScanType).toBe('Semgrep JSON Report');
+    expect(first?.dojoUploadSuffix).toBe('.dojo-normalized.json');
+    expect(first?.dojoUploadJson).toBeDefined();
+    expect(first?.dojoUploadJson).toBe(second?.dojoUploadJson);
+
+    const normalized = JSON.parse(first!.dojoUploadJson!) as {
+      results: Array<{ extra: { fingerprint: string } }>;
+    };
+    expect(normalized.results).toHaveLength(2);
+    const fp0 = normalized.results[0]!.extra.fingerprint;
+    const fp1 = normalized.results[1]!.extra.fingerprint;
+    expect(fp0).toMatch(/^[a-f0-9]{64}$/);
+    expect(fp1).toMatch(/^[a-f0-9]{64}$/);
+    expect(fp0).not.toBe(fp1);
+  });
+
+  it('normalizes missing or duplicate Semgrep fingerprints while keeping unique real fingerprints intact', () => {
+    const semgrep = {
+      version: '1.90.0',
+      errors: [],
+      results: [
+        {
+          check_id: 'rule.a',
+          path: 'a.ts',
+          start: { line: 1, col: 1 },
+          extra: { message: 'A', severity: 'WARNING', fingerprint: 'real-unique-fp-1' },
+        },
+        {
+          check_id: 'rule.b',
+          path: 'b.ts',
+          start: { line: 2, col: 1 },
+          extra: { message: 'B', severity: 'WARNING', fingerprint: 'dup-fp' },
+        },
+        {
+          check_id: 'rule.c',
+          path: 'c.ts',
+          start: { line: 3, col: 1 },
+          extra: { message: 'C', severity: 'WARNING', fingerprint: 'dup-fp' },
+        },
+      ],
+    };
+
+    const summary = parseReportAuto(JSON.stringify(semgrep), 'semgrep.json');
+    expect(summary?.dojoUploadJson).toBeDefined();
+
+    const normalized = JSON.parse(summary!.dojoUploadJson!) as {
+      results: Array<{ extra: { fingerprint: string } }>;
+    };
+    expect(normalized.results[0]!.extra.fingerprint).toBe('real-unique-fp-1');
+    expect(normalized.results[1]!.extra.fingerprint).toMatch(/^[a-f0-9]{64}$/);
+    expect(normalized.results[2]!.extra.fingerprint).toMatch(/^[a-f0-9]{64}$/);
+    expect(normalized.results[1]!.extra.fingerprint).not.toBe(
+      normalized.results[2]!.extra.fingerprint,
+    );
+  });
+
+  it('does not produce dojoUploadJson when Semgrep already has unique real fingerprints', () => {
+    const semgrep = {
+      version: '1.90.0',
+      errors: [],
+      results: [
+        {
+          check_id: 'rule.a',
+          path: 'a.ts',
+          start: { line: 1, col: 1 },
+          extra: { message: 'A', severity: 'WARNING', fingerprint: 'real-fp-1' },
+        },
+        {
+          check_id: 'rule.b',
+          path: 'b.ts',
+          start: { line: 2, col: 1 },
+          extra: { message: 'B', severity: 'WARNING', fingerprint: 'real-fp-2' },
+        },
+      ],
+    };
+
+    const summary = parseReportAuto(JSON.stringify(semgrep), 'semgrep.json');
+    expect(summary?.defectDojoScanType).toBe('Semgrep JSON Report');
+    expect(summary?.dojoUploadJson).toBeUndefined();
+  });
+
   it('auto-detects and parses Trivy JSON reports (vulnerabilities and misconfigurations)', () => {
     const trivy = {
       SchemaVersion: 2,

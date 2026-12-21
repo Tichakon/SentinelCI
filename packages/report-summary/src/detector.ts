@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { parseSarifObject, type SarifLog } from './sarif.js';
 import {
   computeSeverityCounts,
@@ -11,10 +12,12 @@ interface SemgrepResultItem {
   path?: unknown;
   start?: {
     line?: unknown;
+    col?: unknown;
   };
   extra?: {
     message?: unknown;
     severity?: unknown;
+    fingerprint?: unknown;
     metadata?: Record<string, unknown>;
   };
 }
@@ -169,6 +172,103 @@ function isSemgrepReport(parsed: Record<string, unknown>, fileName?: string): bo
   return hasSemgrepMetadata || fileHint;
 }
 
+function isInvalidSemgrepFingerprint(fp: unknown): boolean {
+  if (typeof fp !== 'string') {
+    return true;
+  }
+  const trimmed = fp.trim();
+  if (trimmed.length === 0) {
+    return true;
+  }
+  return trimmed.toLowerCase() === 'requires login';
+}
+
+function buildSemgrepFingerprint(item: SemgrepResultItem, occurrence: number): string {
+  const checkId = typeof item.check_id === 'string' ? item.check_id : '';
+  const filePath = typeof item.path === 'string' ? item.path : '';
+  const line =
+    isRecord(item.start) && typeof item.start.line === 'number' && Number.isFinite(item.start.line)
+      ? String(item.start.line)
+      : '';
+  const col =
+    isRecord(item.start) && typeof item.start.col === 'number' && Number.isFinite(item.start.col)
+      ? String(item.start.col)
+      : '';
+  const base = `${checkId}|${filePath}|${line}|${col}`;
+  const input = occurrence > 0 ? `${base}|#${occurrence}` : base;
+  return createHash('sha256').update(input, 'utf8').digest('hex');
+}
+
+function normalizeSemgrepFingerprints(parsed: SemgrepReport): string | undefined {
+  if (!Array.isArray(parsed.results) || parsed.results.length === 0) {
+    return undefined;
+  }
+  const results = parsed.results as SemgrepResultItem[];
+
+  // Count non-invalid fingerprints so we can detect collisions across findings.
+  const fpCounts = new Map<string, number>();
+  for (const item of results) {
+    if (!isRecord(item) || !isRecord(item.extra)) {
+      continue;
+    }
+    const fp = item.extra.fingerprint;
+    if (!isInvalidSemgrepFingerprint(fp)) {
+      const normalizedFp = (fp as string).trim();
+      fpCounts.set(normalizedFp, (fpCounts.get(normalizedFp) ?? 0) + 1);
+    }
+  }
+
+  let modified = false;
+  const seenKeys = new Map<string, number>();
+  const normalizedResults = results.map((item) => {
+    if (!isRecord(item) || !isRecord(item.extra)) {
+      return item;
+    }
+    const fp = item.extra.fingerprint;
+    const invalid = isInvalidSemgrepFingerprint(fp);
+    const duplicate = !invalid && (fpCounts.get((fp as string).trim()) ?? 0) > 1;
+    if (!invalid && !duplicate) {
+      return item;
+    }
+
+    modified = true;
+    const checkId = typeof item.check_id === 'string' ? item.check_id : '';
+    const filePath = typeof item.path === 'string' ? item.path : '';
+    const line =
+      isRecord(item.start) && typeof item.start.line === 'number' && Number.isFinite(item.start.line)
+        ? String(item.start.line)
+        : '';
+    const col =
+      isRecord(item.start) && typeof item.start.col === 'number' && Number.isFinite(item.start.col)
+        ? String(item.start.col)
+        : '';
+    const baseKey = `${checkId}|${filePath}|${line}|${col}`;
+    const occurrence = seenKeys.get(baseKey) ?? 0;
+    seenKeys.set(baseKey, occurrence + 1);
+
+    return {
+      ...item,
+      extra: {
+        ...item.extra,
+        fingerprint: buildSemgrepFingerprint(item, occurrence),
+      },
+    };
+  });
+
+  if (!modified) {
+    return undefined;
+  }
+
+  return JSON.stringify(
+    {
+      ...parsed,
+      results: normalizedResults,
+    },
+    null,
+    2,
+  );
+}
+
 function parseSemgrepReport(parsed: SemgrepReport): ParsedReportSummary {
   const results = Array.isArray(parsed.results)
     ? (parsed.results as SemgrepResultItem[])
@@ -208,11 +308,19 @@ function parseSemgrepReport(parsed: SemgrepReport): ParsedReportSummary {
     findings.push(finding);
   }
 
+  const normalizedJson = normalizeSemgrepFingerprints(parsed);
+
   return {
     defectDojoScanType: 'Semgrep JSON Report',
     tool: 'Semgrep',
     counts: computeSeverityCounts(findings),
     findings,
+    ...(normalizedJson
+      ? {
+          dojoUploadJson: normalizedJson,
+          dojoUploadSuffix: '.dojo-normalized.json',
+        }
+      : {}),
   };
 }
 
