@@ -150,4 +150,160 @@ describe('fetchProviderRepos', () => {
     expect(result.hasMore).toBe(true);
     expect(result.repos[0]?.namespace).toBe('org');
   });
+
+  it('fetches all GitHub pages when fetchAll is true and searches across pages', async () => {
+    const mockFetch = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        headers: new Headers({
+          link: '<https://api.github.com/user/repos?page=2>; rel="next"',
+        }),
+        json: async () => [
+          {
+            id: 1,
+            name: 'alpha',
+            full_name: 'org/alpha',
+            owner: { login: 'org' },
+            clone_url: 'https://github.com/org/alpha.git',
+            html_url: 'https://github.com/org/alpha',
+            default_branch: 'main',
+            private: true,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        headers: new Headers({ link: '' }),
+        json: async () => [
+          {
+            id: 2,
+            name: 'billing-core',
+            full_name: 'org/billing-core',
+            owner: { login: 'org' },
+            clone_url: 'https://github.com/org/billing-core.git',
+            html_url: 'https://github.com/org/billing-core',
+            default_branch: 'main',
+            private: true,
+          },
+        ],
+      });
+
+    const result = await fetchProviderRepos({
+      provider: 'github',
+      token: 'ghp_test_token',
+      search: 'billing',
+      fetchAll: true,
+      fetchImpl: mockFetch as unknown as typeof fetch,
+    });
+
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(result.repos).toHaveLength(1);
+    expect(result.repos[0]?.name).toBe('billing-core');
+    expect(result.hasMore).toBe(false);
+    expect(result.truncated).toBe(false);
+  });
+
+  it('caps fetched repos at maxRepos and marks truncated=true when more pages remain', async () => {
+    const makePage = (startId: number, hasNext: boolean) => ({
+      ok: true,
+      status: 200,
+      headers: new Headers({
+        link: hasNext ? `<https://api.github.com/user/repos?page=${startId + 1}>; rel="next"` : '',
+      }),
+      json: async () => [
+        {
+          id: startId,
+          name: `repo-${startId}`,
+          full_name: `org/repo-${startId}`,
+          owner: { login: 'org' },
+          clone_url: `https://github.com/org/repo-${startId}.git`,
+          html_url: `https://github.com/org/repo-${startId}`,
+          default_branch: 'main',
+          private: true,
+        },
+        {
+          id: startId + 1,
+          name: `repo-${startId + 1}`,
+          full_name: `org/repo-${startId + 1}`,
+          owner: { login: 'org' },
+          clone_url: `https://github.com/org/repo-${startId + 1}.git`,
+          html_url: `https://github.com/org/repo-${startId + 1}`,
+          default_branch: 'main',
+          private: true,
+        },
+      ],
+    });
+
+    const mockFetch = vi
+      .fn()
+      .mockResolvedValueOnce(makePage(1, true))
+      .mockResolvedValueOnce(makePage(3, true));
+
+    const result = await fetchProviderRepos({
+      provider: 'github',
+      token: 'ghp_test_token',
+      fetchAll: true,
+      maxRepos: 3,
+      fetchImpl: mockFetch as unknown as typeof fetch,
+    });
+
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(result.repos).toHaveLength(3);
+    expect(result.truncated).toBe(true);
+    expect(result.hasMore).toBe(true);
+  });
+
+  it('fetches all GitLab pages when fetchAll is true', async () => {
+    const mockFetch = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'x-next-page': '2' }),
+        json: async () => [
+          {
+            id: 10,
+            name: 'svc-a',
+            path_with_namespace: 'org/svc-a',
+            namespace: { full_path: 'org' },
+            http_url_to_repo: 'https://gitlab.com/org/svc-a.git',
+            web_url: 'https://gitlab.com/org/svc-a',
+            default_branch: 'main',
+            visibility: 'private',
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'x-next-page': '' }),
+        json: async () => [
+          {
+            id: 11,
+            name: 'svc-b',
+            path_with_namespace: 'org/svc-b',
+            namespace: { full_path: 'org' },
+            http_url_to_repo: 'https://gitlab.com/org/svc-b.git',
+            web_url: 'https://gitlab.com/org/svc-b',
+            default_branch: 'main',
+            visibility: 'private',
+          },
+        ],
+      });
+
+    const result = await fetchProviderRepos({
+      provider: 'gitlab',
+      token: 'glpat_test',
+      fetchAll: true,
+      fetchImpl: mockFetch as unknown as typeof fetch,
+    });
+
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(result.repos.map((r) => r.name)).toEqual(['svc-a', 'svc-b']);
+    expect(result.hasMore).toBe(false);
+    expect(result.truncated).toBe(false);
+  });
 });

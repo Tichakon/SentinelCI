@@ -71,8 +71,8 @@
 ### 4.2 นำเข้าหลายโปรเจกต์พร้อมกันจาก Git Provider (`Import from Git`)
 1. สร้าง Credential ประเภท **Git PAT (`git_pat`)** ในหน้า **Credentials Vault** (`/credentials`) ที่มีสิทธิ์อ่านรายการ Repository (`repo` สำหรับ GitHub หรือ `read_api` + `read_repository` สำหรับ GitLab)
 2. กดปุ่ม **Import from Git** ที่หน้า `/projects`
-3. เลือก **Git Provider** (`GitHub` หรือ `GitLab / Self-Hosted GitLab`), ระบุ **Base URL** (กรณีเป็น Self-Hosted เช่น `https://gitlab.company.com`) และเลือก `git_pat` จาก Vault จากนั้นกด **ดึงรายการ Repo**
-4. ติ๊กเลือก Repository ที่ต้องการนำเข้า (รายการที่มีอยู่แล้วจะติดป้าย `Imported`) และเลือกรูปแบบการจัดลง Group:
+3. เลือก **Git Provider** (`GitHub` หรือ `GitLab / Self-Hosted GitLab`), ระบุ **Base URL** (กรณีเป็น Self-Hosted เช่น `https://gitlab.company.com`) และเลือก `git_pat` จาก Vault จากนั้นกด **ดึงรายการ Repo** (ระบบจะดึงรายการทั้งหมดของ PAT ให้ในรอบเดียว สูงสุด 2,000 รายการ; หากบัญชีมีมากกว่า 2,000 รายการสามารถระบุ **คำค้นฝั่ง Git** เพื่อเจาะจงเพิ่มเติมได้)
+4. ใช้ช่อง **กรองรายการ Repo ทันที** เหนือรายการเพื่อพิมพ์ค้นหาตามชื่อโปรเจกต์, Org/Namespace หรือคำอธิบาย แล้วติ๊กเลือก Repository ที่ต้องการนำเข้า (ปุ่มเลือกทั้งหมดจะเลือกเฉพาะรายการที่แสดงอยู่หลังกรอง และรายการที่มีอยู่แล้วจะติดป้าย `Imported`) จากนั้นเลือกรูปแบบการจัดลง Group:
    - **Auto-group ตาม Git Org / Namespace อัตโนมัติ** (สร้าง/จับคู่ Group ตาม Org หรือ Subgroup ของ Git ให้เลย)
    - **ใส่ลง Group ที่มีอยู่แล้ว** หรือ **สร้าง Group ใหม่** หรือ **ไม่จัดกลุ่ม (Ungrouped)**
 5. กด **นำเข้า** ระบบจะสร้างโปรเจกต์พร้อมผูก `Default Branch` และ `Default Credential` (PAT ที่ใช้ดึง) ให้อัตโนมัติ

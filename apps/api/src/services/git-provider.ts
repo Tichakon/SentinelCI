@@ -19,6 +19,8 @@ export interface FetchProviderReposOptions {
   search?: string;
   page?: number;
   perPage?: number;
+  fetchAll?: boolean;
+  maxRepos?: number;
   fetchImpl?: typeof fetch;
 }
 
@@ -27,7 +29,11 @@ export interface FetchProviderReposResult {
   page: number;
   perPage: number;
   hasMore: boolean;
+  truncated: boolean;
 }
+
+const DEFAULT_MAX_REPOS = 2000;
+const HARD_MAX_REPOS = 2000;
 
 const DEFAULT_PROVIDER_BASE_URLS: Record<GitProviderType, string> = {
   github: 'https://api.github.com',
@@ -152,13 +158,35 @@ export async function fetchProviderRepos(
   options: FetchProviderReposOptions,
 ): Promise<FetchProviderReposResult> {
   const baseUrl = validateProviderBaseUrl(options.provider, options.baseUrl);
-  const page = Math.max(1, options.page ?? 1);
-  const perPage = Math.min(100, Math.max(1, options.perPage ?? 50));
+  const fetchAll = Boolean(options.fetchAll);
   const search = (options.search ?? '').trim();
+  // For GitHub, searching only a single page misses repos on later pages; scan across pages when fetchAll or search is used.
+  const scanAllPages = fetchAll || (options.provider === 'github' && search.length > 0);
+  const startPage = scanAllPages ? 1 : Math.max(1, options.page ?? 1);
+  const perPage = scanAllPages
+    ? 100
+    : Math.min(100, Math.max(1, options.perPage ?? 50));
+  const maxRepos = Math.min(
+    HARD_MAX_REPOS,
+    Math.max(1, options.maxRepos ?? DEFAULT_MAX_REPOS),
+  );
   const fetchFn = options.fetchImpl ?? fetch;
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 15_000);
+  const timeoutMs = scanAllPages ? 45_000 : 15_000;
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+
+  const filterBySearch = (list: DiscoveredGitRepo[]): DiscoveredGitRepo[] => {
+    if (!search) return list;
+    const q = search.toLowerCase();
+    return list.filter(
+      (r) =>
+        r.name.toLowerCase().includes(q) ||
+        r.fullName.toLowerCase().includes(q) ||
+        r.namespace.toLowerCase().includes(q) ||
+        (r.description ? r.description.toLowerCase().includes(q) : false),
+    );
+  };
 
   try {
     if (options.provider === 'github') {
@@ -169,94 +197,174 @@ export async function fetchProviderRepos(
             ? baseUrl
             : `${baseUrl}/api/v3`;
 
-      const url = new URL(`${apiBase}/user/repos`);
-      url.searchParams.set('affiliation', 'owner,collaborator,organization_member');
-      url.searchParams.set('sort', 'updated');
+      const fetchGitHubPage = async (pageNum: number) => {
+        const url = new URL(`${apiBase}/user/repos`);
+        url.searchParams.set('affiliation', 'owner,collaborator,organization_member');
+        url.searchParams.set('sort', 'updated');
+        url.searchParams.set('per_page', String(perPage));
+        url.searchParams.set('page', String(pageNum));
+
+        const res = await fetchFn(url.toString(), {
+          headers: {
+            Authorization: `Bearer ${options.token}`,
+            Accept: 'application/vnd.github+json',
+            'X-GitHub-Api-Version': '2022-11-28',
+            'User-Agent': 'SentinelCI',
+          },
+          signal: controller.signal,
+        });
+
+        if (res.status === 401 || res.status === 403) {
+          throw new Error('Token ไม่มีสิทธิ์หรือหมดอายุ (GitHub ตอบกลับ 401/403) กรุณาตรวจสอบสิทธิ์ repo ของ PAT');
+        }
+        if (!res.ok) {
+          throw new Error(`ไม่สามารถดึงรายการ Repo จาก GitHub ได้ (HTTP ${res.status})`);
+        }
+
+        const rawList = (await res.json()) as GitHubRepoRaw[];
+        if (!Array.isArray(rawList)) {
+          throw new Error('รูปแบบข้อมูลจาก GitHub API ไม่ถูกต้อง');
+        }
+
+        const mapped = rawList
+          .map(mapGitHubRepo)
+          .filter((r): r is DiscoveredGitRepo => r !== null);
+
+        const linkHeader = res.headers.get('link') ?? '';
+        const hasNext = linkHeader.includes('rel="next"') || rawList.length === perPage;
+        return { mapped, hasNext };
+      };
+
+      if (!scanAllPages) {
+        const { mapped, hasNext } = await fetchGitHubPage(startPage);
+        return {
+          repos: filterBySearch(mapped),
+          page: startPage,
+          perPage,
+          hasMore: hasNext,
+          truncated: false,
+        };
+      }
+
+      const collected: DiscoveredGitRepo[] = [];
+      let currentPage = startPage;
+      let truncated = false;
+      const maxPages = Math.ceil(maxRepos / perPage) + 2;
+
+      while (currentPage <= maxPages) {
+        const { mapped, hasNext } = await fetchGitHubPage(currentPage);
+        const filtered = filterBySearch(mapped);
+        collected.push(...filtered);
+
+        if (collected.length >= maxRepos) {
+          if (collected.length > maxRepos) {
+            collected.length = maxRepos;
+            truncated = true;
+          } else if (hasNext) {
+            truncated = true;
+          }
+          break;
+        }
+        if (!hasNext || mapped.length === 0) {
+          break;
+        }
+        currentPage += 1;
+      }
+
+      return {
+        repos: collected,
+        page: currentPage,
+        perPage,
+        hasMore: truncated,
+        truncated,
+      };
+    }
+
+    // GitLab (gitlab.com or self-hosted)
+    const apiBase = baseUrl.endsWith('/api/v4') ? baseUrl : `${baseUrl}/api/v4`;
+
+    const fetchGitLabPage = async (pageNum: number) => {
+      const url = new URL(`${apiBase}/projects`);
+      url.searchParams.set('membership', 'true');
+      url.searchParams.set('simple', 'true');
+      url.searchParams.set('order_by', 'last_activity_at');
       url.searchParams.set('per_page', String(perPage));
-      url.searchParams.set('page', String(page));
+      url.searchParams.set('page', String(pageNum));
+      if (search) {
+        url.searchParams.set('search', search);
+      }
 
       const res = await fetchFn(url.toString(), {
         headers: {
-          Authorization: `Bearer ${options.token}`,
-          Accept: 'application/vnd.github+json',
-          'X-GitHub-Api-Version': '2022-11-28',
+          'PRIVATE-TOKEN': options.token,
           'User-Agent': 'SentinelCI',
         },
         signal: controller.signal,
       });
 
       if (res.status === 401 || res.status === 403) {
-        throw new Error('Token ไม่มีสิทธิ์หรือหมดอายุ (GitHub ตอบกลับ 401/403) กรุณาตรวจสอบสิทธิ์ repo ของ PAT');
+        throw new Error('Token ไม่มีสิทธิ์หรือหมดอายุ (GitLab ตอบกลับ 401/403) กรุณาตรวจสอบสิทธิ์ read_api/read_repository ของ PAT');
       }
       if (!res.ok) {
-        throw new Error(`ไม่สามารถดึงรายการ Repo จาก GitHub ได้ (HTTP ${res.status})`);
+        throw new Error(`ไม่สามารถดึงรายการ Repo จาก GitLab ได้ (HTTP ${res.status})`);
       }
 
-      const rawList = (await res.json()) as GitHubRepoRaw[];
+      const rawList = (await res.json()) as GitLabRepoRaw[];
       if (!Array.isArray(rawList)) {
-        throw new Error('รูปแบบข้อมูลจาก GitHub API ไม่ถูกต้อง');
+        throw new Error('รูปแบบข้อมูลจาก GitLab API ไม่ถูกต้อง');
       }
 
-      let repos = rawList
-        .map(mapGitHubRepo)
+      const mapped = rawList
+        .map(mapGitLabRepo)
         .filter((r): r is DiscoveredGitRepo => r !== null);
 
-      const linkHeader = res.headers.get('link') ?? '';
-      const hasMore = linkHeader.includes('rel="next"') || rawList.length === perPage;
+      const nextPageHeader = res.headers.get('x-next-page') ?? '';
+      const hasNext = nextPageHeader.trim().length > 0 || rawList.length === perPage;
+      return { mapped, hasNext };
+    };
 
-      if (search) {
-        const q = search.toLowerCase();
-        repos = repos.filter(
-          (r) =>
-            r.name.toLowerCase().includes(q) ||
-            r.fullName.toLowerCase().includes(q) ||
-            r.namespace.toLowerCase().includes(q),
-        );
+    if (!scanAllPages) {
+      const { mapped, hasNext } = await fetchGitLabPage(startPage);
+      return {
+        repos: mapped,
+        page: startPage,
+        perPage,
+        hasMore: hasNext,
+        truncated: false,
+      };
+    }
+
+    const collected: DiscoveredGitRepo[] = [];
+    let currentPage = startPage;
+    let truncated = false;
+    const maxPages = Math.ceil(maxRepos / perPage) + 2;
+
+    while (currentPage <= maxPages) {
+      const { mapped, hasNext } = await fetchGitLabPage(currentPage);
+      collected.push(...mapped);
+
+      if (collected.length >= maxRepos) {
+        if (collected.length > maxRepos) {
+          collected.length = maxRepos;
+          truncated = true;
+        } else if (hasNext) {
+          truncated = true;
+        }
+        break;
       }
-
-      return { repos, page, perPage, hasMore };
+      if (!hasNext || mapped.length === 0) {
+        break;
+      }
+      currentPage += 1;
     }
 
-    // GitLab (gitlab.com or self-hosted)
-    const apiBase = baseUrl.endsWith('/api/v4') ? baseUrl : `${baseUrl}/api/v4`;
-    const url = new URL(`${apiBase}/projects`);
-    url.searchParams.set('membership', 'true');
-    url.searchParams.set('simple', 'true');
-    url.searchParams.set('order_by', 'last_activity_at');
-    url.searchParams.set('per_page', String(perPage));
-    url.searchParams.set('page', String(page));
-    if (search) {
-      url.searchParams.set('search', search);
-    }
-
-    const res = await fetchFn(url.toString(), {
-      headers: {
-        'PRIVATE-TOKEN': options.token,
-        'User-Agent': 'SentinelCI',
-      },
-      signal: controller.signal,
-    });
-
-    if (res.status === 401 || res.status === 403) {
-      throw new Error('Token ไม่มีสิทธิ์หรือหมดอายุ (GitLab ตอบกลับ 401/403) กรุณาตรวจสอบสิทธิ์ read_api/read_repository ของ PAT');
-    }
-    if (!res.ok) {
-      throw new Error(`ไม่สามารถดึงรายการ Repo จาก GitLab ได้ (HTTP ${res.status})`);
-    }
-
-    const rawList = (await res.json()) as GitLabRepoRaw[];
-    if (!Array.isArray(rawList)) {
-      throw new Error('รูปแบบข้อมูลจาก GitLab API ไม่ถูกต้อง');
-    }
-
-    const repos = rawList
-      .map(mapGitLabRepo)
-      .filter((r): r is DiscoveredGitRepo => r !== null);
-
-    const nextPageHeader = res.headers.get('x-next-page') ?? '';
-    const hasMore = nextPageHeader.trim().length > 0 || rawList.length === perPage;
-
-    return { repos, page, perPage, hasMore };
+    return {
+      repos: collected,
+      page: currentPage,
+      perPage,
+      hasMore: truncated,
+      truncated,
+    };
   } finally {
     clearTimeout(timeout);
   }
