@@ -16,6 +16,7 @@ import {
   ProjectGroupManagerModal,
 } from '@/components/ProjectGroupManagerModal';
 import { GitImportModal } from '@/components/GitImportModal';
+import { toBrowsableRepoUrl } from '@/lib/repo-url';
 
 function statusBadgeClass(status: string): string {
   switch (status.toLowerCase()) {
@@ -283,6 +284,7 @@ export default function ProjectsPage() {
           {filteredProjects.map((project) => {
             const latest = project.latestScan;
             const counts = latest?.summaryCountsJson ?? {};
+            const repoHref = toBrowsableRepoUrl(project.repoUrl);
             return (
               <div
                 key={project.id}
@@ -308,9 +310,35 @@ export default function ProjectsPage() {
                           </span>
                         )}
                       </div>
-                      <div className="mt-0.5 break-all font-mono text-xs text-slate-400">
-                        {project.repoUrl}
-                      </div>
+                      {repoHref ? (
+                        <a
+                          href={repoHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="เปิด Repository ในแท็บใหม่"
+                          className="mt-0.5 inline-flex max-w-full items-center gap-1 break-all font-mono text-xs text-slate-400 transition-colors hover:text-cyan-300 hover:underline"
+                        >
+                          <span className="break-all">{project.repoUrl}</span>
+                          <svg
+                            aria-hidden="true"
+                            viewBox="0 0 16 16"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.5"
+                            className="h-3.5 w-3.5 shrink-0"
+                          >
+                            <path
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              d="M6.5 3.5H3.75A1.25 1.25 0 0 0 2.5 4.75v7.5A1.25 1.25 0 0 0 3.75 13.5h7.5a1.25 1.25 0 0 0 1.25-1.25V9.5M9.5 2.5h4v4M13.5 2.5 7.5 8.5"
+                            />
+                          </svg>
+                        </a>
+                      ) : (
+                        <div className="mt-0.5 break-all font-mono text-xs text-slate-400">
+                          {project.repoUrl}
+                        </div>
+                      )}
                     </div>
                     <span className="shrink-0 rounded-full bg-slate-800 px-2.5 py-0.5 text-[11px] font-medium text-slate-300">
                       {project.scanCount ?? 0} scans

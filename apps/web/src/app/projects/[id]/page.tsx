@@ -13,6 +13,7 @@ import {
   type TemplateRecord,
 } from '@/lib/api';
 import { ProjectFormModal } from '@/components/ProjectFormModal';
+import { toBrowsableRepoUrl } from '@/lib/repo-url';
 
 function statusBadgeClass(status: string): string {
   switch (status.toLowerCase()) {
@@ -116,35 +117,88 @@ export default function ProjectDetailPage() {
       ) : project ? (
         <>
           {/* Project Header */}
-          <div className="rounded-xl border border-slate-800 bg-surface-900 p-6">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="min-w-0 space-y-1">
-                <h1 className="text-2xl font-bold tracking-tight text-white">{project.name}</h1>
-                <p className="break-all font-mono text-xs text-cyan-300">{project.repoUrl}</p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Link
-                  href={`/scans/new?projectId=${project.id}`}
-                  className="rounded-md bg-cyan-600 px-4 py-2 text-xs font-semibold text-white hover:bg-cyan-500"
-                >
-                  + สแกนโปรเจกต์นี้
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => setModalOpen(true)}
-                  className="rounded-md border border-slate-700 bg-surface-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-surface-700"
-                >
-                  แก้ไข
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleDelete()}
-                  className="rounded-md border border-rose-500/40 bg-rose-950/30 px-3 py-2 text-xs font-medium text-rose-300 hover:bg-rose-950/60"
-                >
-                  ลบ
-                </button>
-              </div>
-            </div>
+          {(() => {
+            const repoHref = toBrowsableRepoUrl(project.repoUrl);
+            return (
+              <div className="rounded-xl border border-slate-800 bg-surface-900 p-6">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="min-w-0 space-y-1">
+                    <h1 className="text-2xl font-bold tracking-tight text-white">{project.name}</h1>
+                    {repoHref ? (
+                      <a
+                        href={repoHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="เปิด Repository ในแท็บใหม่"
+                        className="inline-flex max-w-full items-center gap-1.5 break-all font-mono text-xs text-cyan-300 hover:text-cyan-200 hover:underline"
+                      >
+                        <span className="break-all">{project.repoUrl}</span>
+                        <svg
+                          aria-hidden="true"
+                          viewBox="0 0 16 16"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.5"
+                          className="h-3.5 w-3.5 shrink-0"
+                        >
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            d="M6.5 3.5H3.75A1.25 1.25 0 0 0 2.5 4.75v7.5A1.25 1.25 0 0 0 3.75 13.5h7.5a1.25 1.25 0 0 0 1.25-1.25V9.5M9.5 2.5h4v4M13.5 2.5 7.5 8.5"
+                          />
+                        </svg>
+                      </a>
+                    ) : (
+                      <p className="break-all font-mono text-xs text-cyan-300">{project.repoUrl}</p>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Link
+                      href={`/scans/new?projectId=${project.id}`}
+                      className="inline-flex items-center whitespace-nowrap rounded-md bg-cyan-600 px-4 py-2 text-xs font-semibold text-white hover:bg-cyan-500"
+                    >
+                      + สแกนโปรเจกต์นี้
+                    </Link>
+                    {repoHref && (
+                      <a
+                        href={repoHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-slate-700 bg-surface-800 px-3 py-2 text-xs font-medium text-slate-200 hover:border-cyan-500/50 hover:text-cyan-300"
+                      >
+                        <span>เปิด Repo</span>
+                        <svg
+                          aria-hidden="true"
+                          viewBox="0 0 16 16"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="1.5"
+                          className="h-3.5 w-3.5 shrink-0"
+                        >
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            d="M6.5 3.5H3.75A1.25 1.25 0 0 0 2.5 4.75v7.5A1.25 1.25 0 0 0 3.75 13.5h7.5a1.25 1.25 0 0 0 1.25-1.25V9.5M9.5 2.5h4v4M13.5 2.5 7.5 8.5"
+                          />
+                        </svg>
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setModalOpen(true)}
+                      className="inline-flex items-center whitespace-nowrap rounded-md border border-slate-700 bg-surface-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-surface-700"
+                    >
+                      แก้ไข
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleDelete()}
+                      className="inline-flex items-center whitespace-nowrap rounded-md border border-rose-500/40 bg-rose-950/30 px-3 py-2 text-xs font-medium text-rose-300 hover:bg-rose-950/60"
+                    >
+                      ลบ
+                    </button>
+                  </div>
+                </div>
 
             <div className="mt-5 grid grid-cols-1 gap-3 border-t border-slate-800 pt-4 sm:grid-cols-3">
               <div className="rounded-lg bg-surface-950/70 p-3">
@@ -173,6 +227,8 @@ export default function ProjectDetailPage() {
               </div>
             </div>
           </div>
+            );
+          })()}
 
           {/* Scan History Table */}
           <div className="overflow-hidden rounded-xl border border-slate-800 bg-surface-900">
@@ -246,13 +302,13 @@ export default function ProjectDetailPage() {
                               </span>
                             </div>
                           </td>
-                          <td className="px-5 py-3.5 text-xs text-slate-400">
+                          <td className="whitespace-nowrap px-5 py-3.5 text-xs text-slate-400">
                             {new Date(scan.createdAt).toLocaleString()}
                           </td>
-                          <td className="px-5 py-3.5 text-right">
+                          <td className="whitespace-nowrap px-5 py-3.5 text-right">
                             <Link
                               href={`/scans/${scan.id}`}
-                              className="rounded border border-slate-700 bg-surface-800 px-2.5 py-1 text-xs font-medium text-slate-200 hover:border-cyan-500/50 hover:text-cyan-300"
+                              className="inline-flex shrink-0 items-center whitespace-nowrap rounded border border-slate-700 bg-surface-800 px-2.5 py-1 text-xs font-medium text-slate-200 hover:border-cyan-500/50 hover:text-cyan-300"
                             >
                               View Details
                             </Link>

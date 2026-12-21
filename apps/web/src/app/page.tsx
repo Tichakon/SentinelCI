@@ -1,8 +1,24 @@
 'use client';
 
 import Link from 'next/link';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, ApiError, type ProjectRecord, type ScanRecord } from '@/lib/api';
+
+const PAGE_SIZE_OPTIONS = [10, 20, 50] as const;
+
+function buildPageNumbers(currentPage: number, totalPages: number): Array<number | 'ellipsis'> {
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, i) => i + 1);
+  }
+  const pages: Array<number | 'ellipsis'> = [1];
+  const start = Math.max(2, currentPage - 1);
+  const end = Math.min(totalPages - 1, currentPage + 1);
+  if (start > 2) pages.push('ellipsis');
+  for (let p = start; p <= end; p++) pages.push(p);
+  if (end < totalPages - 1) pages.push('ellipsis');
+  pages.push(totalPages);
+  return pages;
+}
 
 function statusBadgeClass(status: string): string {
   switch (status.toLowerCase()) {
@@ -30,6 +46,8 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [unauthorized, setUnauthorized] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(10);
 
   const loadScans = useCallback(async () => {
     setLoading(true);
@@ -69,6 +87,26 @@ export default function DashboardPage() {
     const counts = s.summaryCountsJson;
     return acc + (counts?.critical ?? 0) + (counts?.high ?? 0);
   }, 0);
+
+  const totalPages = Math.max(1, Math.ceil(scans.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const startIdx = (safePage - 1) * pageSize;
+  const paginatedScans = useMemo(
+    () => scans.slice(startIdx, startIdx + pageSize),
+    [scans, startIdx, pageSize],
+  );
+  const pageNumbers = useMemo(
+    () => buildPageNumbers(safePage, totalPages),
+    [safePage, totalPages],
+  );
+  const rangeStart = scans.length === 0 ? 0 : startIdx + 1;
+  const rangeEnd = Math.min(startIdx + pageSize, scans.length);
+
+  useEffect(() => {
+    if (page > totalPages) {
+      setPage(totalPages);
+    }
+  }, [page, totalPages]);
 
   return (
     <div className="mx-auto max-w-7xl space-y-6">
@@ -151,9 +189,33 @@ export default function DashboardPage() {
 
       {/* Recent Scans Table */}
       <div className="overflow-hidden rounded-lg border border-slate-800 bg-surface-900">
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-5 py-4">
           <h2 className="text-sm font-semibold text-white">Recent Scans</h2>
-          <span className="text-xs text-slate-400">{scans.length} records</span>
+          <div className="flex flex-wrap items-center gap-3 text-xs text-slate-400">
+            <span>
+              {scans.length > 0
+                ? `แสดง ${rangeStart}–${rangeEnd} จาก ${scans.length} รายการ`
+                : '0 records'}
+            </span>
+            <label className="inline-flex items-center gap-1.5">
+              <span className="text-slate-500">ต่อหน้า:</span>
+              <select
+                aria-label="จำนวนรายการต่อหน้า"
+                value={pageSize}
+                onChange={(e) => {
+                  setPageSize(Number(e.target.value));
+                  setPage(1);
+                }}
+                className="rounded border border-slate-700 bg-surface-800 px-2 py-1 text-xs text-slate-200 focus:border-cyan-500 focus:outline-none"
+              >
+                {PAGE_SIZE_OPTIONS.map((size) => (
+                  <option key={size} value={size}>
+                    {size}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
         </div>
 
         {loading ? (
@@ -180,19 +242,19 @@ export default function DashboardPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/80">
-                {scans.map((scan) => {
+                {paginatedScans.map((scan) => {
                   const counts = scan.summaryCountsJson ?? {};
                   return (
                     <tr key={scan.id} className="hover:bg-surface-800/40">
                       <td className="px-5 py-3.5">
                         <Link
                           href={`/scans/${scan.id}`}
-                          className="font-mono text-xs font-medium text-cyan-300 hover:underline"
+                          className="break-all font-mono text-xs font-medium text-cyan-300 hover:underline"
                         >
                           {scan.repoUrl}
                         </Link>
                         {latestCompletedIds.has(scan.id) && (
-                          <span className="ml-2 rounded bg-emerald-500/15 px-1.5 py-0.5 align-middle text-[10px] font-semibold uppercase text-emerald-300 ring-1 ring-emerald-500/40">
+                          <span className="ml-2 inline-flex items-center whitespace-nowrap rounded bg-emerald-500/15 px-1.5 py-0.5 align-middle text-[10px] font-semibold uppercase text-emerald-300 ring-1 ring-emerald-500/40">
                             Latest
                           </span>
                         )}
@@ -202,12 +264,12 @@ export default function DashboardPage() {
                           </div>
                         )}
                       </td>
-                      <td className="px-5 py-3.5 font-mono text-xs text-slate-300">
+                      <td className="whitespace-nowrap px-5 py-3.5 font-mono text-xs text-slate-300">
                         {scan.branch}
                       </td>
-                      <td className="px-5 py-3.5">
+                      <td className="whitespace-nowrap px-5 py-3.5">
                         <span
-                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ${statusBadgeClass(
+                          className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ${statusBadgeClass(
                             scan.status,
                           )}`}
                         >
@@ -216,30 +278,30 @@ export default function DashboardPage() {
                       </td>
                       <td className="px-5 py-3.5">
                         <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
-                          <span className="rounded bg-rose-500/20 px-1.5 py-0.5 text-rose-300">
+                          <span className="whitespace-nowrap rounded bg-rose-500/20 px-1.5 py-0.5 text-rose-300">
                             C: {counts.critical ?? 0}
                           </span>
-                          <span className="rounded bg-orange-500/20 px-1.5 py-0.5 text-orange-300">
+                          <span className="whitespace-nowrap rounded bg-orange-500/20 px-1.5 py-0.5 text-orange-300">
                             H: {counts.high ?? 0}
                           </span>
-                          <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-amber-300">
+                          <span className="whitespace-nowrap rounded bg-amber-500/20 px-1.5 py-0.5 text-amber-300">
                             M: {counts.medium ?? 0}
                           </span>
-                          <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-sky-300">
+                          <span className="whitespace-nowrap rounded bg-sky-500/20 px-1.5 py-0.5 text-sky-300">
                             L: {counts.low ?? 0}
                           </span>
-                          <span className="rounded bg-slate-600/30 px-1.5 py-0.5 text-slate-300">
+                          <span className="whitespace-nowrap rounded bg-slate-600/30 px-1.5 py-0.5 text-slate-300">
                             I: {counts.info ?? 0}
                           </span>
                         </div>
                       </td>
-                      <td className="px-5 py-3.5 text-xs text-slate-400">
+                      <td className="whitespace-nowrap px-5 py-3.5 text-xs text-slate-400">
                         {new Date(scan.createdAt).toLocaleString()}
                       </td>
-                      <td className="px-5 py-3.5 text-right">
+                      <td className="whitespace-nowrap px-5 py-3.5 text-right">
                         <Link
                           href={`/scans/${scan.id}`}
-                          className="rounded border border-slate-700 bg-surface-800 px-2.5 py-1 text-xs font-medium text-slate-200 hover:border-cyan-500/50 hover:text-cyan-300"
+                          className="inline-flex shrink-0 items-center whitespace-nowrap rounded border border-slate-700 bg-surface-800 px-2.5 py-1 text-xs font-medium text-slate-200 hover:border-cyan-500/50 hover:text-cyan-300"
                         >
                           View Details
                         </Link>
@@ -249,6 +311,53 @@ export default function DashboardPage() {
                 })}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {!loading && scans.length > 0 && totalPages > 1 && (
+          <div className="flex flex-col gap-3 border-t border-slate-800 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="text-xs text-slate-400">
+              หน้า {safePage} / {totalPages} (ทั้งหมด {scans.length} รายการ)
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="inline-flex items-center whitespace-nowrap rounded border border-slate-700 bg-surface-800 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-surface-700 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                ← ก่อนหน้า
+              </button>
+              {pageNumbers.map((item, idx) =>
+                item === 'ellipsis' ? (
+                  <span key={`ellipsis-${idx}`} className="px-1.5 text-xs text-slate-500">
+                    …
+                  </span>
+                ) : (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => setPage(item)}
+                    aria-current={item === safePage ? 'page' : undefined}
+                    className={`inline-flex min-w-[2rem] items-center justify-center rounded px-2 py-1 text-xs font-medium ${
+                      item === safePage
+                        ? 'bg-cyan-600 text-white'
+                        : 'border border-slate-700 bg-surface-800 text-slate-300 hover:bg-surface-700'
+                    }`}
+                  >
+                    {item}
+                  </button>
+                ),
+              )}
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                className="inline-flex items-center whitespace-nowrap rounded border border-slate-700 bg-surface-800 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-surface-700 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                ถัดไป →
+              </button>
+            </div>
           </div>
         )}
       </div>
