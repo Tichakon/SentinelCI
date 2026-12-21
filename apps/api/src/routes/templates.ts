@@ -29,6 +29,20 @@ const createSourceSchema = z.object({
   credentialId: z.string().uuid().optional().nullable(),
 });
 
+const updateSourceSchema = z.object({
+  name: z.string().min(1).max(120).optional(),
+  gitUrl: z.string().min(1).optional(),
+  branch: z.string().min(1).max(120).optional(),
+  credentialId: z.string().uuid().optional().nullable(),
+});
+
+const deleteSourceQuerySchema = z.object({
+  deleteTemplates: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((v) => v === 'true'),
+});
+
 const createTemplateSchema = z.object({
   folderPath: z.string().min(1).max(255).default('/'),
   name: z.string().min(1).max(120),
@@ -97,6 +111,102 @@ export async function registerTemplateRoutes(
         .returning();
 
       return reply.code(201).send({ source: created });
+    },
+  );
+
+  app.put(
+    '/api/template-sources/:id',
+    { preHandler: authenticate },
+    async (request, reply) => {
+      const params = idParamSchema.safeParse(request.params);
+      if (!params.success) {
+        return reply.code(400).send({ error: 'Invalid template source ID' });
+      }
+
+      const parsed = updateSourceSchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply
+          .code(400)
+          .send({ error: 'Invalid input', details: parsed.error.flatten() });
+      }
+
+      const [existing] = await db
+        .select()
+        .from(templateSources)
+        .where(eq(templateSources.id, params.data.id))
+        .limit(1);
+
+      if (!existing) {
+        return reply.code(404).send({ error: 'Template source not found' });
+      }
+
+      let safeGitUrl = existing.gitUrl;
+      if (parsed.data.gitUrl !== undefined) {
+        try {
+          safeGitUrl = validateGitUrl(parsed.data.gitUrl);
+        } catch (err) {
+          return reply.code(400).send({
+            error: err instanceof Error ? err.message : 'Invalid Git URL',
+          });
+        }
+      }
+
+      const [updated] = await db
+        .update(templateSources)
+        .set({
+          name: parsed.data.name?.trim() ?? existing.name,
+          gitUrl: safeGitUrl,
+          branch: parsed.data.branch?.trim() ?? existing.branch,
+          credentialId:
+            parsed.data.credentialId !== undefined
+              ? parsed.data.credentialId
+              : existing.credentialId,
+        })
+        .where(eq(templateSources.id, params.data.id))
+        .returning();
+
+      return reply.send({ source: updated });
+    },
+  );
+
+  app.delete(
+    '/api/template-sources/:id',
+    { preHandler: authenticate },
+    async (request, reply) => {
+      const params = idParamSchema.safeParse(request.params);
+      if (!params.success) {
+        return reply.code(400).send({ error: 'Invalid template source ID' });
+      }
+
+      const query = deleteSourceQuerySchema.safeParse(request.query ?? {});
+      if (!query.success) {
+        return reply.code(400).send({ error: 'Invalid query parameters' });
+      }
+
+      const [existing] = await db
+        .select()
+        .from(templateSources)
+        .where(eq(templateSources.id, params.data.id))
+        .limit(1);
+
+      if (!existing) {
+        return reply.code(404).send({ error: 'Template source not found' });
+      }
+
+      let deletedTemplatesCount = 0;
+      if (query.data.deleteTemplates) {
+        const removed = await db
+          .delete(templates)
+          .where(eq(templates.sourceId, params.data.id))
+          .returning({ id: templates.id });
+        deletedTemplatesCount = removed.length;
+      }
+
+      await db
+        .delete(templateSources)
+        .where(eq(templateSources.id, params.data.id));
+
+      return reply.send({ deleted: true, deletedTemplatesCount });
     },
   );
 
@@ -261,6 +371,31 @@ export async function registerTemplateRoutes(
         .returning();
 
       return reply.send({ template: updated });
+    },
+  );
+
+  app.delete(
+    '/api/templates/:id',
+    { preHandler: authenticate },
+    async (request, reply) => {
+      const params = idParamSchema.safeParse(request.params);
+      if (!params.success) {
+        return reply.code(400).send({ error: 'Invalid template ID' });
+      }
+
+      const [existing] = await db
+        .select()
+        .from(templates)
+        .where(eq(templates.id, params.data.id))
+        .limit(1);
+
+      if (!existing) {
+        return reply.code(404).send({ error: 'Template not found' });
+      }
+
+      await db.delete(templates).where(eq(templates.id, params.data.id));
+
+      return reply.send({ deleted: true });
     },
   );
 
