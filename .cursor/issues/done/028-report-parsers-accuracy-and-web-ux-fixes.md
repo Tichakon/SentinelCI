@@ -16,7 +16,7 @@
 7. **UX ย่อย:** ลบ Group ที่กำลังกรองอยู่บน `/projects` แล้วขึ้น "ยังไม่มีโปรเจกต์ในระบบ", `YamlEditor` ค้าง `"Validating..."` เมื่อลบข้อความออกหมด, Error ใน Modal ลบถูกซ่อนหลัง backdrop, `BranchPicker` ยัด `main` ไว้บนสุดแม้ repo ใช้ `master`, `RootLayout` ขาด `min-w-0`
 
 ## เกณฑ์ยอมรับ (Acceptance)
-- [ ] เขียน TDD tests และแก้ `detector.ts`, `eol.ts`, `sarif.ts` ใน `packages/report-summary`
-- [ ] แก้ `/scans/new` (omit `ignorePaths` เมื่อไม่ได้แก้/เว้นว่าง), หยุด SSE เมื่อสแกนจบหรือได้ 4xx, เคลียร์ `defectdojoConfig.credentialId` เมื่อลบ credential
-- [ ] แก้ UX บน `/projects`, `/templates`, `YamlEditor`, `BranchPicker`, `RootLayout`
-- [ ] `npm test`, `npm run typecheck` ผ่าน + rebuild Docker + ตรวจ browser จริง desktop & ~375px + อัปเดต `apps/web/content/USER_GUIDE.md`
+- [x] เขียน TDD tests และแก้ `detector.ts`, `eol.ts`, `sarif.ts` ใน `packages/report-summary`
+- [x] แก้ `/scans/new` (omit `ignorePaths` เมื่อไม่ได้แก้/เว้นว่าง), หยุด SSE เมื่อสแกนจบหรือได้ 4xx, เคลียร์ `defectdojoConfig.credentialId` เมื่อลบ credential
+- [x] แก้ UX บน `/projects`, `/templates`, `YamlEditor`, `BranchPicker`, `RootLayout`
+- [x] `npm test`, `npm run typecheck` ผ่าน + rebuild Docker + ตรวจ browser จริง desktop & ~375px + อัปเดต `apps/web/content/USER_GUIDE.md`

@@ -72,7 +72,10 @@ export default function SettingsPage() {
           setDojoEnabled(Boolean(p.defectdojoConfig?.enabled));
           setDojoUrl(p.defectdojoConfig?.url ?? '');
           setDojoProductName(p.defectdojoConfig?.productName ?? '');
-          setDojoCredentialId(p.defectdojoConfig?.credentialId ?? '');
+          const linkedCredId = p.defectdojoConfig?.credentialId ?? '';
+          const credStillExists =
+            linkedCredId !== '' && credRes.credentials.some((c) => c.id === linkedCredId);
+          setDojoCredentialId(credStillExists ? linkedCredId : '');
         } catch (err) {
           if (!(err instanceof ApiError && err.status === 403)) {
             throw err;
@@ -295,6 +298,11 @@ export default function SettingsPage() {
               if (dojoCredentialId === id) {
                 setDojoCredentialId('');
               }
+              setPolicy((prev) => {
+                if (!prev || prev.defectdojoConfig?.credentialId !== id) return prev;
+                const { credentialId: _removed, ...restDojo } = prev.defectdojoConfig;
+                return { ...prev, defectdojoConfig: restDojo };
+              });
             }}
             onNotice={(msg) => {
               setError(null);

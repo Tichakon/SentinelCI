@@ -40,19 +40,33 @@ interface TrivyMisconfiguration {
   Description?: unknown;
   Message?: unknown;
   Severity?: unknown;
+  Status?: unknown;
   CauseMetadata?: {
     StartLine?: unknown;
   };
+}
+
+interface TrivySecret {
+  RuleID?: unknown;
+  Category?: unknown;
+  Severity?: unknown;
+  Title?: unknown;
+  StartLine?: unknown;
+  EndLine?: unknown;
+  // Intentionally NOT reading Match or Code to prevent secret leakage
 }
 
 interface TrivyResult {
   Target?: unknown;
   Vulnerabilities?: unknown;
   Misconfigurations?: unknown;
+  Secrets?: unknown;
 }
 
 interface TrivyReport {
   SchemaVersion?: unknown;
+  ArtifactName?: unknown;
+  ArtifactType?: unknown;
   Results?: unknown;
 }
 
@@ -202,20 +216,31 @@ function parseSemgrepReport(parsed: SemgrepReport): ParsedReportSummary {
   };
 }
 
-function isTrivyReport(parsed: Record<string, unknown>): boolean {
-  if (!Array.isArray(parsed.Results)) {
-    return false;
+function isTrivyReport(parsed: Record<string, unknown>, fileName?: string): boolean {
+  if (Array.isArray(parsed.Results)) {
+    if (parsed.Results.length > 0) {
+      return parsed.Results.some(
+        (res) =>
+          isRecord(res) &&
+          (typeof res.Target === 'string' ||
+            Array.isArray(res.Vulnerabilities) ||
+            Array.isArray(res.Misconfigurations) ||
+            Array.isArray(res.Secrets)),
+      );
+    }
+    return typeof parsed.SchemaVersion === 'number';
   }
-  if (parsed.Results.length > 0) {
-    return parsed.Results.some(
-      (res) =>
-        isRecord(res) &&
-        (typeof res.Target === 'string' ||
-          Array.isArray(res.Vulnerabilities) ||
-          Array.isArray(res.Misconfigurations)),
-    );
+  // Clean Trivy reports may omit `Results` (or set it to null) when nothing was found.
+  if (
+    (parsed.Results === undefined || parsed.Results === null) &&
+    typeof parsed.SchemaVersion === 'number'
+  ) {
+    const hasTrivyMetadata =
+      typeof parsed.ArtifactName === 'string' || typeof parsed.ArtifactType === 'string';
+    const fileHint = typeof fileName === 'string' && /trivy/i.test(fileName);
+    return hasTrivyMetadata || fileHint;
   }
-  return typeof parsed.SchemaVersion === 'number';
+  return false;
 }
 
 function parseTrivyReport(parsed: TrivyReport): ParsedReportSummary {
@@ -271,6 +296,12 @@ function parseTrivyReport(parsed: TrivyReport): ParsedReportSummary {
           continue;
         }
         const misconf = rawMisconf as TrivyMisconfiguration;
+        if (
+          typeof misconf.Status === 'string' &&
+          misconf.Status.trim().toUpperCase() === 'PASS'
+        ) {
+          continue;
+        }
         const id = typeof misconf.ID === 'string' ? misconf.ID : undefined;
         const rawTitle =
           typeof misconf.Title === 'string' && misconf.Title.trim().length > 0
@@ -305,6 +336,62 @@ function parseTrivyReport(parsed: TrivyReport): ParsedReportSummary {
               : undefined;
         if (desc) {
           finding.description = desc;
+        }
+
+        findings.push(finding);
+      }
+    }
+
+    if (Array.isArray(result.Secrets)) {
+      for (const rawSecret of result.Secrets) {
+        if (!isRecord(rawSecret)) {
+          continue;
+        }
+        const secret = rawSecret as TrivySecret;
+        const ruleId =
+          typeof secret.RuleID === 'string' && secret.RuleID.trim().length > 0
+            ? secret.RuleID.trim()
+            : undefined;
+        const category =
+          typeof secret.Category === 'string' && secret.Category.trim().length > 0
+            ? secret.Category.trim()
+            : undefined;
+        const rawTitle =
+          typeof secret.Title === 'string' && secret.Title.trim().length > 0
+            ? secret.Title.trim()
+            : undefined;
+        const title =
+          rawTitle ??
+          (ruleId ? `Potential secret detected (${ruleId})` : 'Trivy Secret');
+
+        // Never include raw `Match` or `Code` values in title or description.
+        const startLine =
+          typeof secret.StartLine === 'number' && Number.isFinite(secret.StartLine)
+            ? secret.StartLine
+            : undefined;
+        const locationLabel = target
+          ? startLine !== undefined
+            ? ` in ${target} at line ${startLine}`
+            : ` in ${target}`
+          : '';
+        const categoryLabel = category ? ` [${category}]` : '';
+        const description = `Secret rule ${ruleId ?? 'unknown'}${categoryLabel} matched${locationLabel} (secret value redacted)`;
+
+        const finding: NormalizedFinding = {
+          tool: 'Trivy',
+          severity: mapTrivySeverity(secret.Severity),
+          title,
+          description,
+        };
+
+        if (target) {
+          finding.filePath = target;
+        }
+        if (startLine !== undefined) {
+          finding.line = startLine;
+        }
+        if (ruleId) {
+          finding.ruleId = ruleId;
         }
 
         findings.push(finding);
@@ -636,7 +723,7 @@ export function parseReportAuto(
       return parseSemgrepReport(parsed as SemgrepReport);
     }
 
-    if (isTrivyReport(parsed)) {
+    if (isTrivyReport(parsed, fileName)) {
       return parseTrivyReport(parsed as TrivyReport);
     }
 

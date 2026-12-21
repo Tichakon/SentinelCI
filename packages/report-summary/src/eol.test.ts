@@ -228,4 +228,85 @@ services:
       ]),
     );
   });
+
+  it('uses eos fallback when eol is null (React 15-18) and marks legacy Node 1-3 as eol', () => {
+    const report = detectRepoEolFromFiles(
+      [
+        {
+          path: 'package.json',
+          content: JSON.stringify({
+            engines: { node: '2.5.0' },
+            dependencies: { react: '^18.2.0' },
+          }),
+        },
+        {
+          path: 'legacy/package.json',
+          content: JSON.stringify({
+            dependencies: { react: '^19.0.0' },
+          }),
+        },
+      ],
+      { now: fixedNow, eosWarningDays: 180 },
+    );
+
+    const react18 = report.items.find(
+      (i) => i.product === 'react' && i.sourcePath === 'package.json',
+    );
+    const react19 = report.items.find(
+      (i) => i.product === 'react' && i.sourcePath === 'legacy/package.json',
+    );
+    const node2 = report.items.find((i) => i.product === 'nodejs');
+
+    expect(react18).toMatchObject({
+      cycle: '18',
+      status: 'eol',
+      eosDate: '2024-12-05',
+    });
+    expect(react19).toMatchObject({
+      cycle: '19',
+      status: 'supported',
+    });
+    expect(node2).toMatchObject({
+      cycle: '2',
+      status: 'eol',
+    });
+  });
+
+  it('does not crash on prototype keys like FROM constructor:1.0 and extracts Docker tag version accurately', () => {
+    const report = detectRepoEolFromFiles(
+      [
+        {
+          path: 'Dockerfile',
+          content: `
+FROM constructor:1.0
+FROM toString:2.0
+FROM node:alpine3.19
+FROM node:20-alpine3.19
+`,
+        },
+      ],
+      { now: new Date('2026-01-15T00:00:00Z'), eosWarningDays: 180 },
+    );
+
+    const ctorItem = report.items.find((i) => i.detectedVersion === 'constructor:1.0');
+    const nodeAlpineNoVer = report.items.find((i) => i.detectedVersion === 'node:alpine3.19');
+    const node20Alpine = report.items.find((i) => i.detectedVersion === 'node:20-alpine3.19');
+
+    expect(ctorItem).toMatchObject({
+      product: 'constructor',
+      status: 'unknown',
+    });
+    // Tag "alpine3.19" has no leading Node.js version, so it must NOT match Node 3
+    expect(nodeAlpineNoVer).toMatchObject({
+      product: 'nodejs',
+      cycle: null,
+      status: 'unknown',
+    });
+    // Tag "20-alpine3.19" must extract cycle "20", not "3.19"
+    expect(node20Alpine).toMatchObject({
+      product: 'nodejs',
+      cycle: '20',
+      status: 'eos-soon',
+    });
+  });
 });

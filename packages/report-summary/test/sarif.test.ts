@@ -189,4 +189,56 @@ describe('parseSarifSummary', () => {
     expect(() => parseSarifSummary('[]')).toThrow();
     expect(() => parseSarifSummary(JSON.stringify({ version: '2.1.0' }))).toThrow();
   });
+
+  it('handles non-string level, driver.name, and message.text defensively without throwing', () => {
+    const malformedSarif = {
+      version: '2.1.0',
+      runs: [
+        {
+          tool: {
+            driver: {
+              name: 12345,
+              rules: [
+                {
+                  id: 'rule-1',
+                  shortDescription: { text: 999 },
+                  fullDescription: { text: { nested: true } },
+                  defaultConfiguration: { level: 42 },
+                },
+              ],
+            },
+          },
+          results: [
+            {
+              ruleId: 'rule-1',
+              level: 100,
+              message: { text: 12345 },
+              locations: 'not-an-array',
+            },
+            {
+              ruleId: 'rule-2',
+              level: 'warning',
+              message: { text: 'Valid finding still preserved' },
+            },
+          ],
+        },
+      ],
+    };
+
+    const summary = parseSarifSummary(JSON.stringify(malformedSarif));
+    expect(summary.tool).toBe('SARIF');
+    expect(summary.counts.total).toBe(2);
+    expect(summary.findings[0]).toMatchObject({
+      tool: 'SARIF',
+      severity: 'info',
+      title: 'rule-1',
+      ruleId: 'rule-1',
+    });
+    expect(summary.findings[1]).toMatchObject({
+      tool: 'SARIF',
+      severity: 'medium',
+      title: 'Valid finding still preserved',
+      ruleId: 'rule-2',
+    });
+  });
 });

@@ -179,6 +179,96 @@ describe('parseReportAuto', () => {
     });
   });
 
+  it('parses Trivy Secrets WITHOUT leaking raw Match/Code, skips PASS misconfigurations, and accepts clean reports without Results', () => {
+    const rawSecret = 'AKIAIOSFODNN7EXAMPLE_SECRET';
+    const trivyWithSecretsAndPass = {
+      SchemaVersion: 2,
+      ArtifactName: '.',
+      ArtifactType: 'filesystem',
+      Results: [
+        {
+          Target: '.env',
+          Class: 'secret',
+          Secrets: [
+            {
+              RuleID: 'aws-access-key-id',
+              Category: 'AWS',
+              Severity: 'CRITICAL',
+              Title: 'AWS Access Key ID',
+              StartLine: 3,
+              EndLine: 3,
+              Match: `AWS_ACCESS_KEY_ID=${rawSecret}`,
+              Code: {
+                Lines: [{ Number: 3, Content: `AWS_ACCESS_KEY_ID=${rawSecret}` }],
+              },
+            },
+          ],
+        },
+        {
+          Target: 'Dockerfile',
+          Class: 'config',
+          Misconfigurations: [
+            {
+              ID: 'DS001',
+              Title: 'Healthcheck present',
+              Severity: 'LOW',
+              Status: 'PASS',
+            },
+            {
+              ID: 'DS002',
+              Title: 'Image user should not be root',
+              Severity: 'HIGH',
+              Status: 'FAIL',
+              CauseMetadata: { StartLine: 10 },
+            },
+          ],
+        },
+      ],
+    };
+
+    const summary = parseReportAuto(JSON.stringify(trivyWithSecretsAndPass), 'trivy.json');
+    expect(summary).not.toBeNull();
+    expect(summary?.tool).toBe('Trivy');
+    expect(summary?.defectDojoScanType).toBe('Trivy Scan');
+    expect(summary?.counts).toEqual({
+      critical: 1,
+      high: 1,
+      medium: 0,
+      low: 0,
+      info: 0,
+      total: 2,
+    });
+    expect(summary?.findings[0]).toMatchObject({
+      tool: 'Trivy',
+      severity: 'critical',
+      title: 'AWS Access Key ID',
+      filePath: '.env',
+      line: 3,
+      ruleId: 'aws-access-key-id',
+    });
+    expect(summary?.findings[1]).toMatchObject({
+      tool: 'Trivy',
+      severity: 'high',
+      ruleId: 'DS002',
+      filePath: 'Dockerfile',
+      line: 10,
+    });
+    // Raw secret value must never appear anywhere in parsed summary
+    expect(JSON.stringify(summary)).not.toContain(rawSecret);
+
+    // Clean Trivy report with no Results property at all
+    const cleanTrivy = {
+      SchemaVersion: 2,
+      ArtifactName: '.',
+      ArtifactType: 'filesystem',
+    };
+    const cleanSummary = parseReportAuto(JSON.stringify(cleanTrivy), 'trivy-clean.json');
+    expect(cleanSummary).not.toBeNull();
+    expect(cleanSummary?.tool).toBe('Trivy');
+    expect(cleanSummary?.defectDojoScanType).toBe('Trivy Scan');
+    expect(cleanSummary?.counts.total).toBe(0);
+  });
+
   it('auto-detects and parses Gitleaks JSON WITHOUT leaking raw Secret or Match values', () => {
     const rawSecretValue = 'glpat-SUPER_SECRET_TOKEN_9876543210';
     const rawMatchLine = `GITLAB_TOKEN="${rawSecretValue}"`;

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
 
 interface BranchPickerProps {
@@ -39,6 +39,10 @@ export function BranchPicker({
   const [branches, setBranches] = useState<string[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
+  const valueRef = useRef(value);
+  valueRef.current = value;
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
 
   useEffect(() => {
     const url = repoUrl.trim();
@@ -58,6 +62,20 @@ export function BranchPicker({
         const res = await api.listRemoteBranches(url, credentialId || null);
         if (!active) return;
         setBranches(res.branches);
+        // When the form still holds the default 'main' (or empty) but the repo uses
+        // another default branch such as 'master', auto-select an actual remote branch
+        // instead of prepending a non-existent 'main' option.
+        const currentVal = valueRef.current;
+        if (
+          res.branches.length > 0 &&
+          (!currentVal || currentVal === 'main') &&
+          !res.branches.includes(currentVal)
+        ) {
+          const preferred = res.branches.includes('master') ? 'master' : res.branches[0];
+          if (preferred) {
+            onChangeRef.current(preferred);
+          }
+        }
       } catch {
         if (!active) return;
         setBranches(null);

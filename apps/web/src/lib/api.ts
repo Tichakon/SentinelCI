@@ -451,6 +451,12 @@ export function subscribeScanLogStream(
         { headers, signal: controller.signal, cache: 'no-store' },
       );
       if (!response.ok || !response.body) {
+        if (response.status >= 400 && response.status < 500) {
+          // Non-retryable client error (e.g. 401 Unauthorized, 403 Forbidden, 404 Not Found)
+          stopped = true;
+          handlers.onStatusChange('disconnected');
+          return;
+        }
         throw new Error(`SSE request failed with status ${response.status}`);
       }
 

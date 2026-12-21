@@ -68,7 +68,7 @@ export default function RootLayout({
           </aside>
 
           {/* Main Content Area */}
-          <div className="flex flex-1 flex-col">
+          <div className="flex min-w-0 flex-1 flex-col">
             <header className="flex h-16 items-center justify-between border-b border-slate-800 bg-surface-900/60 px-6 backdrop-blur">
               <div className="text-sm font-medium text-slate-300">
                 Standalone GitLab CI Security Scanner
@@ -89,7 +89,7 @@ export default function RootLayout({
               </div>
             </header>
 
-            <main className="flex-1 p-6">{children}</main>
+            <main className="min-w-0 flex-1 p-6">{children}</main>
           </div>
         </div>
       </body>
