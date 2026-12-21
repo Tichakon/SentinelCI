@@ -1,14 +1,22 @@
 import type { ParsedJob, ParsedPipeline, PolicyValidationResult, SecurityPolicy } from './types.js';
 
+// eslint-disable-next-line no-control-regex
+const UNSAFE_IMAGE_CHARS = /[\s\u0000-\u001f\u007f]/;
+
 function escapeRegex(input: string): string {
   return input.replace(/[.+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function matchesImagePattern(imageName: string, pattern: string): boolean {
+  if (!imageName || UNSAFE_IMAGE_CHARS.test(imageName)) {
+    return false;
+  }
+  // Wildcard `*` must not match `/`, preventing tag wildcards like `alpine:*`
+  // from matching registry-spoofed references like `alpine:5000/attacker/evil`.
   const regexBody = pattern
     .split('*')
     .map((segment) => escapeRegex(segment))
-    .join('.*');
+    .join('[^/]*');
   const regex = new RegExp(`^${regexBody}$`);
   return regex.test(imageName);
 }
@@ -26,15 +34,52 @@ const PRIVILEGED_COMMAND_PATTERNS: Array<{ label: string; regex: RegExp }> = [
   { label: 'nsenter privileged namespace escape', regex: /(?:^|\s)nsenter(?:\s|$)/i },
 ];
 
-function detectPrivilegedViolation(job: ParsedJob): string | null {
+function detectPrivilegedVariableViolations(
+  scopeLabel: string,
+  variables: Record<string, string>,
+): string[] {
+  const violations: string[] = [];
+  for (const [key, value] of Object.entries(variables)) {
+    if (/privileged/i.test(key) && /^(true|1|yes)$/i.test(value.trim())) {
+      violations.push(
+        `${scopeLabel} enables privileged variable "${key}=${value}" while allowPrivileged is false`,
+      );
+    }
+    if (DIND_PATTERN.test(value) || /\/var\/run\/docker\.sock/i.test(value)) {
+      violations.push(
+        `${scopeLabel} references privileged/DinD resource in variable "${key}" while allowPrivileged is false`,
+      );
+    }
+  }
+  return violations;
+}
+
+function detectPrivilegedViolations(job: ParsedJob): string[] {
+  const violations: string[] = [];
+
   if (job.image && DIND_PATTERN.test(job.image.name)) {
-    return `Job "${job.name}" uses privileged/DinD image "${job.image.name}" while allowPrivileged is false`;
+    violations.push(
+      `Job "${job.name}" uses privileged/DinD image "${job.image.name}" while allowPrivileged is false`,
+    );
+  }
+
+  if (job.image?.entrypoint && job.image.entrypoint.length > 0) {
+    const entrypointInputs = [...job.image.entrypoint, job.image.entrypoint.join(' ')];
+    for (const pattern of PRIVILEGED_COMMAND_PATTERNS) {
+      if (entrypointInputs.some((input) => pattern.regex.test(input))) {
+        violations.push(
+          `Job "${job.name}" image.entrypoint contains privileged pattern (${pattern.label}) while allowPrivileged is false`,
+        );
+      }
+    }
   }
 
   if (job.services) {
     for (const service of job.services) {
       if (DIND_PATTERN.test(service)) {
-        return `Job "${job.name}" references privileged/DinD service "${service}" while allowPrivileged is false`;
+        violations.push(
+          `Job "${job.name}" references privileged/DinD service "${service}" while allowPrivileged is false`,
+        );
       }
     }
   }
@@ -43,21 +88,16 @@ function detectPrivilegedViolation(job: ParsedJob): string | null {
   for (const cmd of allCommands) {
     for (const pattern of PRIVILEGED_COMMAND_PATTERNS) {
       if (pattern.regex.test(cmd)) {
-        return `Job "${job.name}" contains privileged pattern (${pattern.label}) while allowPrivileged is false`;
+        violations.push(
+          `Job "${job.name}" contains privileged pattern (${pattern.label}) while allowPrivileged is false`,
+        );
       }
     }
   }
 
-  for (const [key, value] of Object.entries(job.variables)) {
-    if (/privileged/i.test(key) && /^(true|1|yes)$/i.test(value.trim())) {
-      return `Job "${job.name}" enables privileged variable "${key}=${value}" while allowPrivileged is false`;
-    }
-    if (DIND_PATTERN.test(value) || /\/var\/run\/docker\.sock/i.test(value)) {
-      return `Job "${job.name}" references privileged/DinD resource in variable "${key}" while allowPrivileged is false`;
-    }
-  }
+  violations.push(...detectPrivilegedVariableViolations(`Job "${job.name}"`, job.variables));
 
-  return null;
+  return violations;
 }
 
 export function validatePipelinePolicy(
@@ -66,6 +106,12 @@ export function validatePipelinePolicy(
 ): PolicyValidationResult {
   const violations: string[] = [];
   const allowPrivileged = policy.allowPrivileged === true;
+
+  if (!allowPrivileged) {
+    violations.push(
+      ...detectPrivilegedVariableViolations('Pipeline global variables', pipeline.variables),
+    );
+  }
 
   for (const job of pipeline.jobs) {
     if (!job.image || !job.image.name.trim()) {
@@ -83,10 +129,7 @@ export function validatePipelinePolicy(
     }
 
     if (!allowPrivileged) {
-      const privViolation = detectPrivilegedViolation(job);
-      if (privViolation) {
-        violations.push(privViolation);
-      }
+      violations.push(...detectPrivilegedViolations(job));
     }
   }
 

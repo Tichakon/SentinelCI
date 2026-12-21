@@ -18,8 +18,13 @@ function fail(entry: string, reason: string): never {
   throw new Error(`Invalid ignore path "${shown.replace(CONTROL_CHARS, '?')}": ${reason}`);
 }
 
+function isPureWildcardSegment(segment: string): boolean {
+  const withoutGlobs = segment.replace(/\[[^\]]*\]/g, '').replace(/[*?]+/g, '');
+  return withoutGlobs.length === 0;
+}
+
 /**
- * Normalizes user supplied ignore paths: trims, drops blank lines, strips a leading `./` or `/`,
+ * Normalizes user supplied ignore paths: trims, drops leading `./` or `/`,
  * de-duplicates, and rejects anything unsafe. Throws an Error with a user-facing message.
  */
 export function normalizeIgnorePaths(raw: readonly string[]): string[] {
@@ -27,38 +32,60 @@ export function normalizeIgnorePaths(raw: readonly string[]): string[] {
   const seen = new Set<string>();
 
   for (const original of raw) {
-    let entry = original.trim();
-    if (!entry) {
+    const rawTrimmed = original.trim();
+    if (!rawTrimmed) {
       continue;
     }
-    if (CONTROL_CHARS.test(entry)) {
-      fail(entry, 'control characters are not allowed');
+    if (CONTROL_CHARS.test(rawTrimmed)) {
+      fail(rawTrimmed, 'control characters are not allowed');
     }
-    if (entry.includes('\\')) {
-      fail(entry, 'use "/" as the path separator');
+    if (rawTrimmed.includes('\\')) {
+      fail(rawTrimmed, 'use "/" as the path separator');
+    }
+    if (rawTrimmed.startsWith('#') || rawTrimmed.startsWith('!')) {
+      fail(rawTrimmed, 'must not start with "#" or "!"');
+    }
+
+    let entry = rawTrimmed;
+    let prev = '';
+    while (entry !== prev) {
+      prev = entry;
+      entry = entry.replace(/^\/+/, '');
+      if (entry.startsWith('./')) {
+        entry = entry.slice(2);
+      }
+    }
+
+    if (!entry || entry === '.') {
+      fail(rawTrimmed, 'would exclude the whole repository');
     }
     if (entry.startsWith('#') || entry.startsWith('!')) {
-      fail(entry, 'must not start with "#" or "!"');
-    }
-
-    while (entry.startsWith('./')) {
-      entry = entry.slice(2);
-    }
-    entry = entry.replace(/^\/+/, '');
-
-    if (!entry || entry === '.' || /^\*+\/?$/.test(entry)) {
-      fail(original.trim(), 'would exclude the whole repository');
+      fail(rawTrimmed, 'must not start with "#" or "!"');
     }
     if (entry.length > MAX_IGNORE_PATH_LENGTH) {
       fail(entry, `longer than ${MAX_IGNORE_PATH_LENGTH} characters`);
     }
 
-    const segments = entry.split('/');
+    const body = entry.endsWith('/') ? entry.slice(0, -1) : entry;
+    if (!body) {
+      fail(rawTrimmed, 'would exclude the whole repository');
+    }
+
+    const segments = body.split('/');
+    if (segments.some((seg) => seg.length === 0)) {
+      fail(entry, 'empty path segments ("//") are not allowed');
+    }
     if (segments.includes('..')) {
       fail(entry, '".." is not allowed');
     }
-    if (segments[0].toLowerCase() === '.git') {
+    if (segments.includes('.')) {
+      fail(entry, '"." segment is not allowed');
+    }
+    if (segments.some((seg) => seg.toLowerCase() === '.git')) {
       fail(entry, '".git" cannot be ignored');
+    }
+    if (segments.every(isPureWildcardSegment)) {
+      fail(rawTrimmed, 'would exclude the whole repository');
     }
 
     if (!seen.has(entry)) {

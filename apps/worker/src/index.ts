@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import {
   mkdir,
   mkdtemp,
@@ -6,7 +5,7 @@ import {
   rm,
   writeFile,
 } from 'node:fs/promises';
-import { basename, isAbsolute, join, relative, resolve } from 'node:path';
+import { basename, join } from 'node:path';
 import { Worker, type Job } from 'bullmq';
 import { and, eq, ne } from 'drizzle-orm';
 import { Redis } from 'ioredis';
@@ -50,6 +49,10 @@ import {
   runJobContainer,
 } from './runner.js';
 import { extractSonarQubeUrlFromLog, toProjectSlug } from './sonarqube.js';
+import {
+  createSafeLocalFileResolver,
+  resolveSafeWorkspaceFile,
+} from './workspace-files.js';
 import { makeWorkspaceWritable } from './workspace-permissions.js';
 import type Docker from 'dockerode';
 
@@ -309,28 +312,6 @@ async function syncItemsToDefectDojo(
   return engagementUrl;
 }
 
-function createSafeLocalFileResolver(
-  workspaceDir: string,
-): (localPath: string) => string | null {
-  const root = resolve(workspaceDir);
-  return (localPath: string): string | null => {
-    const trimmed = localPath.trim().replace(/^\/+/, '');
-    if (!trimmed || trimmed.includes('\0')) {
-      return null;
-    }
-    const resolvedPath = resolve(root, trimmed);
-    const rel = relative(root, resolvedPath);
-    if (rel.startsWith('..') || isAbsolute(rel)) {
-      return null;
-    }
-    try {
-      return readFileSync(resolvedPath, 'utf8');
-    } catch {
-      return null;
-    }
-  };
-}
-
 function orderJobsByStage(stages: string[], jobs: ParsedJob[]): ParsedJob[] {
   const stageIndex = new Map<string, number>();
   stages.forEach((stage, idx) => stageIndex.set(stage, idx));
@@ -467,9 +448,14 @@ async function handleRunScan(
       }
       rawYaml = tpl.yamlContent;
     } else {
-      const ciPath = join(workspaceDir, '.gitlab-ci.yml');
+      const safeCiPath = resolveSafeWorkspaceFile(workspaceDir, '.gitlab-ci.yml');
+      if (!safeCiPath) {
+        throw new Error(
+          'No template selected and .gitlab-ci.yml was not found in repository',
+        );
+      }
       try {
-        rawYaml = await readFile(ciPath, 'utf8');
+        rawYaml = await readFile(safeCiPath, 'utf8');
       } catch {
         throw new Error('No template selected and .gitlab-ci.yml was not found in repository');
       }
