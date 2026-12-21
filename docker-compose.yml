@@ -63,7 +63,7 @@ services:
       - ./infra/egress-proxy/entrypoint.sh:/usr/local/bin/egress-entrypoint.sh:ro
       - egress_dynamic:/etc/squid/dynamic:ro
     networks:
-      - scanner_internal
+      - scanner_jobs
       - scanner_egress
 
   api:
@@ -115,7 +115,7 @@ services:
       REDIS_URL: redis://redis:6379
       DOCKER_PROXY_HOST: http://docker-proxy:2375
       EGRESS_PROXY_URL: http://egress-proxy:3128
-      JOB_NETWORK_NAME: ${JOB_NETWORK_NAME:-security_scanner_internal}
+      JOB_NETWORK_NAME: ${JOB_NETWORK_NAME:-security_scanner_jobs}
       VAULT_MASTER_KEY: ${VAULT_MASTER_KEY:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
       ARTIFACTS_DIR: /app/artifacts
       WORKSPACES_DIR: /app/workspaces
@@ -243,7 +243,7 @@ services:
       - sonarqube_extensions:/opt/sonarqube/extensions
       - sonarqube_logs:/opt/sonarqube/logs
     networks:
-      - scanner_internal
+      - scanner_jobs
       - scanner_egress
 
 volumes:
@@ -258,6 +258,8 @@ volumes:
 
 networks:
   scanner_internal:
+    internal: true
+  scanner_jobs:
     internal: true
   scanner_egress:
     driver: bridge

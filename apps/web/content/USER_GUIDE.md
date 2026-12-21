@@ -43,8 +43,8 @@
 ### 3.2 ค้นหา ดู แก้ไข คัดลอก และลบ Template
 - **ค้นหาและกรอง:** ใช้ช่องค้นหาด้านซ้ายเพื่อค้นหาตามชื่อไฟล์หรือ Folder และใช้ปุ่มกรอง `All` / `Custom` / `Git`
 - **แก้ไขและตรวจสอบแบบเรียลไทม์:** คลิกเลือกไฟล์ Template เพื่อเปิดดูหรือแก้ไขใน **Monaco Editor** พร้อมแถบ **Pipeline Summary** สรุปรายชื่อ `Stages` และ `Jobs` (ชื่อ job + image) และตรวจสอบ Syntax / Security Policy ทันที:
-  - **รองรับ:** `stages`, `variables`, `default`, `image`, `before_script`, `script`, `after_script`, `artifacts.paths`, `allow_failure`, `needs`, `timeout`, `include: local`, `extends` และ YAML Anchors
-  - หากใช้ Docker Image ที่ไม่อยู่ใน Allowlist หรือคำสั่งที่ระบบไม่อนุญาต (เช่น `docker:dind`) ระบบจะขึ้นแจ้งเตือนให้ทราบทันที
+   - **รองรับ:** `stages`, `variables`, `default`, `image`, `before_script`, `script`, `after_script`, `artifacts.paths`, `allow_failure`, `needs`, `timeout`, `include: local`, `extends` และ YAML Anchors
+   - หากใช้ Docker Image ที่ไม่อยู่ใน Allowlist (โดย wildcard `*` จะจับคู่เฉพาะภายใน segment ไม่ข้ามเครื่องหมาย `/` เช่น `alpine:*` จับคู่เฉพาะ tag ของ `alpine` เท่านั้น), ใช้คำสั่ง/ตัวแปร/entrypoint ที่เกี่ยวข้องกับสิทธิ์ privileged หรือ `docker:dind` (ทั้งระดับ Global `variables` และระดับ Job), หรือใช้ Symlink ที่ชี้ออกนอก Repository ใน `.gitlab-ci.yml` / `include: local` ระบบจะปฏิเสธทันที
   - หากมีการแก้ไขที่ยังไม่ได้บันทึก ระบบจะแสดงป้าย `Unsaved changes` และถามยืนยันก่อนสลับไปไฟล์อื่น
 - **Fork / Duplicate และแจ้งเตือนไฟล์จาก Git:** หากเปิด Template ที่ซิงก์มาจาก Git ระบบจะแสดงแถบเตือนว่าการแก้ไขตรงนี้จะถูกเขียนทับเมื่อกด Sync รอบถัดไป สามารถกด **Fork as Custom** (หรือ **Duplicate** สำหรับ Custom Template) เพื่อคัดลอกมาเป็น Custom Template ใหม่ได้ทันที
 - **ลบ Template:** กดปุ่ม **Delete** บนแถบหัว Editor หรือปุ่ม `×` ข้างชื่อไฟล์ในรายการด้านซ้ายแล้วกดยืนยัน (ประวัติการสแกนเดิมที่เคยใช้ Template นี้จะยังคงอยู่)
@@ -89,7 +89,7 @@
    - **Git Credential:** เลือก Credential ที่บันทึกไว้ (เว้นว่างได้สำหรับ Public Repo)
    - **Ignore paths (ไม่บังคับ):** รายการไฟล์/โฟลเดอร์ที่ **ไม่ต้องดึงลง workspace และไม่ถูกสแกน** (หนึ่งบรรทัดต่อหนึ่ง path) เช่น `IPS/Layouts/UserManual/` หรือ `*.min.js` ใช้เมื่อ Clone ล้มด้วยข้อความ `Filename too long` (Linux จำกัดชื่อไฟล์ไม่เกิน 255 ไบต์ ภาษาไทยนับ 3 ไบต์ต่ออักษร) หรืออยากข้ามไฟล์ที่ไม่ใช่โค้ดของทีม
      - path ที่มี `/` นับจาก root ของ Repo (เช่น `docs/legacy`) ส่วนชื่อที่ไม่มี `/` (เช่น `*.min.js`, `vendor/`) จะตรงกับทุกระดับของโฟลเดอร์
-     - ห้ามใช้ `..`, `\`, ขึ้นต้นด้วย `#` หรือ `!`, ห้ามชี้ `.git` และห้ามครอบคลุมทั้ง Repo (เช่น `*`) ใส่ได้ไม่เกิน 50 รายการ รายการละไม่เกิน 300 ตัวอักษร
+     - ห้ามใช้ `..`, `.`, `//`, `\`, ขึ้นต้นด้วย `#` หรือ `!` (รวมถึงหลังตัด `./` หรือ `/`), ห้ามชี้ `.git` ในทุกระดับ และห้ามใช้ pattern wildcard ล้วนที่ครอบคลุมทั้ง Repo (เช่น `*`, `**/*`, `?*`, `[*]`) ใส่ได้ไม่เกิน 50 รายการ รายการละไม่เกิน 300 ตัวอักษร
      - ถ้าเลือกโปรเจกต์ที่ตั้ง **Ignore paths เริ่มต้น** ไว้ ระบบจะกรอกให้ในช่องนี้ (แก้หรือลบได้เฉพาะสแกนครั้งนี้) และแสดงรายการที่ข้ามไว้ใน Live Log ของขั้น clone
      - **ข้อจำกัด:** ไฟล์ที่ข้ามไปไม่ถูกตรวจโดย Semgrep, Trivy และ SonarQube ส่วน Gitleaks อ่านจากประวัติ Git (`.git`) จึงอาจยังตรวจเนื้อหา path ที่ข้ามอยู่
 3. เลือก **Template `.gitlab-ci.yml`** ที่ต้องการใช้สแกน

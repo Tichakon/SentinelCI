@@ -46,6 +46,10 @@ describe('normalizeIgnorePaths', () => {
   it('rejects entries starting with # or ! (sparse-checkout syntax)', () => {
     expect(() => normalizeIgnorePaths(['#comment'])).toThrow();
     expect(() => normalizeIgnorePaths(['!keep/this'])).toThrow();
+    expect(() => normalizeIgnorePaths(['./!secret'])).toThrow();
+    expect(() => normalizeIgnorePaths(['/!secret'])).toThrow();
+    expect(() => normalizeIgnorePaths(['./#comment'])).toThrow();
+    expect(() => normalizeIgnorePaths(['/#comment'])).toThrow();
   });
 
   it('rejects entries that would exclude the whole repository', () => {
@@ -54,11 +58,39 @@ describe('normalizeIgnorePaths', () => {
     expect(() => normalizeIgnorePaths(['./'])).toThrow();
     expect(() => normalizeIgnorePaths(['*'])).toThrow();
     expect(() => normalizeIgnorePaths(['**'])).toThrow();
+    expect(() => normalizeIgnorePaths(['**/*'])).toThrow();
+    expect(() => normalizeIgnorePaths(['**/**'])).toThrow();
+    expect(() => normalizeIgnorePaths(['*/**'])).toThrow();
+    expect(() => normalizeIgnorePaths(['./**/*'])).toThrow();
+    expect(() => normalizeIgnorePaths(['/**'])).toThrow();
+    expect(() => normalizeIgnorePaths(['?*'])).toThrow();
+    expect(() => normalizeIgnorePaths(['*?'])).toThrow();
+    expect(() => normalizeIgnorePaths(['?'])).toThrow();
+    expect(() => normalizeIgnorePaths(['[*]'])).toThrow();
+    expect(() => normalizeIgnorePaths(['[!z]*'])).toThrow();
+    expect(() => normalizeIgnorePaths(['[a-z]*'])).toThrow();
   });
 
-  it('rejects .git paths so the repository metadata cannot be targeted', () => {
+  it('allows legitimate targeted wildcard patterns', () => {
+    expect(normalizeIgnorePaths(['*.pdf', '**/*.min.js', 'docs/*.tmp'])).toEqual([
+      '*.pdf',
+      '**/*.min.js',
+      'docs/*.tmp',
+    ]);
+  });
+
+  it('rejects .git paths including leading /./ tricks and nested .git segments', () => {
     expect(() => normalizeIgnorePaths(['.git'])).toThrow();
     expect(() => normalizeIgnorePaths(['.git/hooks'])).toThrow();
+    expect(() => normalizeIgnorePaths(['/./.git'])).toThrow();
+    expect(() => normalizeIgnorePaths(['/./.git/config'])).toThrow();
+    expect(() => normalizeIgnorePaths(['.//.git'])).toThrow();
+    expect(() => normalizeIgnorePaths(['sub/.git/hooks'])).toThrow();
+  });
+
+  it('rejects dot segments and empty path segments', () => {
+    expect(() => normalizeIgnorePaths(['a/./b'])).toThrow();
+    expect(() => normalizeIgnorePaths(['a//b'])).toThrow();
   });
 
   it('enforces the entry count and length limits', () => {

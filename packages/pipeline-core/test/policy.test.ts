@@ -128,4 +128,102 @@ dind_job:
     expect(result.allowed).toBe(true);
     expect(result.violations).toEqual([]);
   });
+
+  it('rejects privileged and DinD references in global pipeline variables when allowPrivileged is false', () => {
+    const pipeline = parseGitLabCI(`
+variables:
+  DOCKER_PRIVILEGED: "true"
+  DOCKER_HOST: "unix:///var/run/docker.sock"
+  RUNNER_SERVICE: "docker:24-dind"
+
+sast:
+  image: returntocorp/semgrep:1.95.0
+  script:
+    - semgrep --config auto
+`);
+
+    const result = validatePipelinePolicy(pipeline, basePolicy);
+    expect(result.allowed).toBe(false);
+    expect(result.violations.some((v) => /DOCKER_PRIVILEGED/i.test(v))).toBe(true);
+    expect(result.violations.some((v) => /DOCKER_HOST/i.test(v))).toBe(true);
+    expect(result.violations.some((v) => /RUNNER_SERVICE/i.test(v))).toBe(true);
+  });
+
+  it('rejects privileged patterns inside image.entrypoint when allowPrivileged is false', () => {
+    const pipeline = parseGitLabCI(`
+nsenter_entrypoint:
+  image:
+    name: returntocorp/semgrep:1.95.0
+    entrypoint: ["nsenter", "--target", "1", "--mount"]
+  script:
+    - echo "hi"
+
+sock_entrypoint:
+  image:
+    name: returntocorp/semgrep:1.95.0
+    entrypoint: ["/bin/sh", "-c", "cat /var/run/docker.sock"]
+  script:
+    - echo "hi"
+
+flag_entrypoint:
+  image:
+    name: returntocorp/semgrep:1.95.0
+    entrypoint: ["docker", "run", "--privileged", "alpine"]
+  script:
+    - echo "hi"
+`);
+
+    const result = validatePipelinePolicy(pipeline, basePolicy);
+    expect(result.allowed).toBe(false);
+    expect(result.violations.some((v) => /nsenter_entrypoint.*nsenter/i.test(v))).toBe(true);
+    expect(result.violations.some((v) => /sock_entrypoint.*docker socket/i.test(v))).toBe(true);
+    expect(result.violations.some((v) => /flag_entrypoint.*--privileged/i.test(v))).toBe(true);
+  });
+
+  it('prevents imageAllowlist wildcard from crossing registry slashes (e.g. alpine:* vs alpine:5000/attacker/evil)', () => {
+    const policy: SecurityPolicy = {
+      imageAllowlist: ['alpine:*', 'returntocorp/semgrep:*'],
+      maxJobTimeoutSec: 900,
+      allowPrivileged: false,
+    };
+
+    const evilPipeline = parseGitLabCI(`
+registry_spoof:
+  image: alpine:5000/attacker/evil
+  script:
+    - echo "spoof"
+
+nested_slash:
+  image: returntocorp/semgrep:1.0/attacker/evil
+  script:
+    - echo "spoof2"
+
+space_in_image:
+  image: "alpine:3.20 --privileged"
+  script:
+    - echo "space"
+`);
+
+    const evilResult = validatePipelinePolicy(evilPipeline, policy);
+    expect(evilResult.allowed).toBe(false);
+    expect(evilResult.violations.some((v) => /registry_spoof/i.test(v))).toBe(true);
+    expect(evilResult.violations.some((v) => /nested_slash/i.test(v))).toBe(true);
+    expect(evilResult.violations.some((v) => /space_in_image/i.test(v))).toBe(true);
+
+    const goodPipeline = parseGitLabCI(`
+ok_tag:
+  image: alpine:3.20
+  script:
+    - echo "ok"
+
+ok_digest:
+  image: returntocorp/semgrep:1.95.0@sha256:abcdef123456
+  script:
+    - echo "ok"
+`);
+
+    const goodResult = validatePipelinePolicy(goodPipeline, policy);
+    expect(goodResult.allowed).toBe(true);
+    expect(goodResult.violations).toEqual([]);
+  });
 });
