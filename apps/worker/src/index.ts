@@ -40,6 +40,7 @@ import {
   deriveProductName,
   importToDefectDojo,
 } from './defectdojo.js';
+import { formatBytes, runWorkerDiskCleanup } from './disk-cleanup.js';
 import {
   cleanupOrphanContainers,
   createDockerClient,
@@ -67,6 +68,7 @@ import type Docker from 'dockerode';
 const SCANS_QUEUE_NAME = 'scans';
 const DEFAULT_POLICY_KEY = 'default';
 const ORPHAN_CLEANUP_INTERVAL_MS = 5 * 60 * 1000;
+const DISK_CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
 const DOJO_MANIFEST_FILENAME = 'dojo-manifest.json';
 
 interface ScanJobPayload {
@@ -908,6 +910,42 @@ async function main(): Promise<void> {
     );
   }
 
+  // Sweep orphan workspaces left behind by a prior crash/kill and enforce artifact retention
+  const logDiskCleanup = (
+    phase: string,
+    res: Awaited<ReturnType<typeof runWorkerDiskCleanup>>,
+  ): void => {
+    if (res.workspaces.removedCount > 0) {
+      console.log(
+        `[worker] Disk cleanup (${phase}): removed ${res.workspaces.removedCount} orphan workspace(s), reclaimed ${formatBytes(res.workspaces.reclaimedBytes)}`,
+      );
+    }
+    if (res.artifacts.removedCount > 0) {
+      console.log(
+        `[worker] Disk cleanup (${phase}): removed ${res.artifacts.removedCount} expired artifact dir(s), reclaimed ${formatBytes(res.artifacts.reclaimedBytes)}`,
+      );
+    }
+    for (const err of [...res.workspaces.errors, ...res.artifacts.errors]) {
+      console.error(`[worker] Disk cleanup (${phase}) error: ${err}`);
+    }
+  };
+
+  try {
+    const startupDiskRes = await runWorkerDiskCleanup({
+      db,
+      workspacesDir: config.workspacesDir,
+      artifactsDir: config.artifactsDir,
+      workspaceMaxAgeMs: 0,
+      artifactRetentionDays: config.artifactRetentionDays,
+    });
+    logDiskCleanup('startup', startupDiskRes);
+  } catch (err) {
+    console.error(
+      '[worker] Failed to run startup disk cleanup:',
+      err instanceof Error ? err.message : String(err),
+    );
+  }
+
   const worker = new Worker<ScanJobPayload>(
     SCANS_QUEUE_NAME,
     async (job: Job<ScanJobPayload>) => {
@@ -955,6 +993,23 @@ async function main(): Promise<void> {
   }, ORPHAN_CLEANUP_INTERVAL_MS);
   cleanupTimer.unref();
 
+  // Periodic disk cleanup (orphan workspaces + artifact retention) every hour
+  const diskCleanupTimer = setInterval(() => {
+    void runWorkerDiskCleanup({
+      db,
+      workspacesDir: config.workspacesDir,
+      artifactsDir: config.artifactsDir,
+      workspaceMaxAgeMs: config.workspaceOrphanMaxAgeHours * 60 * 60 * 1000,
+      artifactRetentionDays: config.artifactRetentionDays,
+    })
+      .then((res) => logDiskCleanup('periodic', res))
+      .catch((err: unknown) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error(`[worker] Periodic disk cleanup error: ${msg}`);
+      });
+  }, DISK_CLEANUP_INTERVAL_MS);
+  diskCleanupTimer.unref();
+
   let shuttingDown = false;
   const shutdown = async (signal: string): Promise<void> => {
     if (shuttingDown) {
@@ -963,6 +1018,7 @@ async function main(): Promise<void> {
     shuttingDown = true;
     console.log(`[worker] Received ${signal}, shutting down...`);
     clearInterval(cleanupTimer);
+    clearInterval(diskCleanupTimer);
     await worker.close();
     try {
       await redisCancelSub.unsubscribe(SCAN_CANCEL_CHANNEL);

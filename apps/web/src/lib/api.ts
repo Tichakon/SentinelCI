@@ -565,7 +565,12 @@ export const api = {
     }>(`/api/scans/${encodeURIComponent(id)}/jobs/${encodeURIComponent(jobName)}/logs`);
   },
   listScanArtifacts(id: string) {
-    return apiFetch<{ scanId: string; artifacts: ScanArtifactRecord[] }>(
+    return apiFetch<{
+      scanId: string;
+      artifacts: ScanArtifactRecord[];
+      retentionExpired?: boolean;
+      retentionDays?: number | null;
+    }>(
       `/api/scans/${encodeURIComponent(id)}/artifacts`,
     );
   },
