@@ -185,7 +185,7 @@ export async function runJobContainer(
         Binds: [`${options.workspaceDir}:/workspace:rw`],
       };
 
-  const container = await docker.createContainer({
+  const containerCreateOptions: Docker.ContainerCreateOptions = {
     Image: options.image,
     ...(options.entrypoint ? { Entrypoint: options.entrypoint } : {}),
     Cmd: ['sh', '-c', shellScript],
@@ -214,7 +214,16 @@ export async function runJobContainer(
       PidsLimit: 512,
       ...(options.networkName ? { NetworkMode: options.networkName } : {}),
     },
-  });
+  };
+
+  // dockerode sets path '/containers/create?', causing docker-modem to serialize
+  // the entire options object (including Env secrets) into the URL query string
+  // unless _query and _body are provided explicitly. Keep the query empty so
+  // secrets are sent only in the JSON request body and never logged by docker-proxy.
+  const container = await docker.createContainer({
+    _query: {},
+    _body: containerCreateOptions,
+  } as unknown as Docker.ContainerCreateOptions);
 
   const channel = `scan-logs:${options.scanId}`;
   const logChunks: Buffer[] = [];

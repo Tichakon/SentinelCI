@@ -31,3 +31,10 @@ POST /containers/create?Image=...&Cmd=sh&...&Env=SONAR_TOKEN%3D<ค่าจร�
 - สแกนจริง 1 รอบหลัง rebuild: ใน log ของ `docker-proxy` ที่ **เกิดใหม่** ไม่มีบรรทัดที่มี `Env=` (นับจำนวน = 0)
 - `npm test` + `npm run typecheck` 0 errors; ไม่ลดระดับ Sandbox ใด ๆ (`Privileged:false`, `CapDrop ALL`, `no-new-privileges`, `ReadonlyRootfs`)
 - แจ้งผู้ใช้ให้ rotate token ที่เคยรั่ว และบันทึกไว้ในหมายเหตุของ issue ตอนปิด
+
+## หมายเหตุปิดงาน
+- แก้ `apps/worker/src/runner.ts` ให้เรียก `docker.createContainer({ _query: {}, _body: containerCreateOptions })` เพื่อป้องกัน `docker-modem` serialize `Env`/`Cmd` ลงบน URL query string ของ `POST /containers/create` โดยคง Sandbox flags ทั้งหมดไว้ตามเดิม (`Privileged: false`, `CapDrop: ['ALL']`, `SecurityOpt: ['no-new-privileges:true']`, `ReadonlyRootfs: true`)
+- เพิ่มเทสต์ TDD ใน `apps/worker/src/runner.test.ts` 2 ข้อ (ตรวจ arg ของ `createContainer` และตรวจ HTTP request path/body จริงผ่าน `docker-modem`) — `npm test` และ `npm run typecheck` ผ่าน 0 errors
+- ตรวจนับ log ของ `worker` และ `api` = 0 บรรทัดที่มี `Env=`/secret และตรวจ call อื่นของ `dockerode` ใน `apps/worker/src/runner.ts` แล้วไม่มีจุดใดส่ง secret บน URL
+- Rebuild `worker` และ recreate `docker-proxy` เพื่อล้าง log เก่า (เดิมมี `Env=` 55 บรรทัด) แล้วทดสอบรัน Job Container จริงผ่าน `docker-proxy`: container รับค่า `Env` ได้ครบ (`exitCode: 0`) และใน log ใหม่ของ `docker-proxy` บันทึกเพียง `"POST /containers/create? HTTP/1.1"` โดยมีบรรทัด `Env=`/secret เท่ากับ **0**
+- **สิ่งที่ผู้ใช้ต้องดำเนินการต่อ (Action Required):** กรุณา **rotate (เปลี่ยน) token/secret ทุกตัวที่เคยถูกฉีดเข้า job container ก่อนการแก้ไขนี้** ได้แก่ `SONAR_TOKEN`, `apiToken`, และ `scanner_secret` ตัวอื่น ๆ ที่เคยใช้งาน เนื่องจากค่าเดิมเคยถูกบันทึกเป็น plaintext ใน log ของ `docker-proxy` มาก่อนหน้านี้
