@@ -14,7 +14,7 @@
 | [013](./013-scanner-secret-key-collision-and-scoping.md) | `scanner_secret` ที่ key ซ้ำทับกันแบบสุ่ม + ถูกฉีดให้ทุกสแกนทุกโปรเจกต์ — ขั้นต่ำ: ลำดับแน่นอน+เตือน / เต็ม: ผูกตามโปรเจกต์ | S–M (เต็ม M–L) | เปิด — เต็มรูปแบบต้องถามก่อนแก้ schema |
 | [014](./014-pipeline-template-gitleaks-html-lighter-image.md) | job `gitleaks-html` ใช้ image semgrep เพียงเพื่อรัน python → เปลี่ยนเป็น `python:3.12-alpine` | S | เปิด — ต้องหา Starter Template ต้นทางก่อน |
 | [019](./019-defectdojo-test-button-false-negative.md) | ปุ่มทดสอบ DefectDojo แจ้ง 403 กับบัญชีที่ไม่ใช่ admin ทั้งที่ token ใช้ได้ — เปลี่ยน endpoint เป็น `/api/v2/product_types/` | S | เปิด |
-| [031](./031-pipeline-stages-jobs-deterministic-order.md) | เรียงลำดับ Pipeline Stages & Jobs ในหน้า `/scans/[id]` ให้คงที่ตามลำดับ `.gitlab-ci.yml` (เพิ่ม `scan_jobs.job_order` + `orderBy` + ตัวเลือกจัดกลุ่มตาม Stage) | S | เปิด — รอเลือกแนวทาง UI และยืนยันแก้ schema |
+| [031](./031-pipeline-stages-jobs-deterministic-order.md) | เรียงลำดับ Pipeline Stages & Jobs ในหน้า `/scans/[id]` ให้คงที่ตามลำดับ `.gitlab-ci.yml` (เพิ่ม `scan_jobs.job_order` + `orderBy` + ตัวเลือกจัดกลุ่มตาม Stage) | S | เปิด — เลือกแนวทาง UI แล้ว (เส้นเชื่อมระหว่าง Stage) รอยืนยันแก้ schema |
 
 ## จอดไว้ (Parked)
 | ข้อ | หัวข้อ | เหตุผล |
