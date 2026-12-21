@@ -104,8 +104,8 @@ export function ProjectFormModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-lg rounded-xl border border-slate-700 bg-surface-900 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
+      <div className="flex max-h-[92vh] w-full max-w-lg flex-col rounded-xl border border-slate-700 bg-surface-900 shadow-2xl">
+        <div className="flex shrink-0 items-center justify-between border-b border-slate-800 px-5 py-4">
           <h2 className="text-base font-semibold text-white">
             {editingProject ? 'แก้ไขโปรเจกต์' : 'สร้างโปรเจกต์ใหม่'}
           </h2>
@@ -118,7 +118,8 @@ export function ProjectFormModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 p-5">
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
+          <div className="space-y-4 overflow-y-auto p-5">
           {error && (
             <div className="rounded-md border border-rose-500/40 bg-rose-950/30 p-3 text-xs text-rose-200">
               {error}
@@ -230,8 +231,9 @@ export function ProjectFormModal({
             value={ignorePathsText}
             onChange={setIgnorePathsText}
           />
+          </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-800 pt-4">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-slate-800 px-5 py-3.5">
             <button
               type="button"
               onClick={onClose}

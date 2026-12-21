@@ -69,6 +69,27 @@ export function GitImportModal({
     }
   }, [open, patCredentials, groups, credentialId, targetGroupId]);
 
+  const normalizedFilter = listFilter.trim().toLowerCase();
+  const filteredRepos = useMemo(() => {
+    if (!normalizedFilter) return repos;
+    return repos.filter(
+      (r) =>
+        r.fullName.toLowerCase().includes(normalizedFilter) ||
+        r.name.toLowerCase().includes(normalizedFilter) ||
+        r.namespace.toLowerCase().includes(normalizedFilter) ||
+        (r.description ? r.description.toLowerCase().includes(normalizedFilter) : false),
+    );
+  }, [repos, normalizedFilter]);
+
+  const selectableFilteredRepos = useMemo(
+    () => filteredRepos.filter((r) => !r.alreadyImported),
+    [filteredRepos],
+  );
+
+  const allFilteredSelected =
+    selectableFilteredRepos.length > 0 &&
+    selectableFilteredRepos.every((r) => selectedIds.has(r.id));
+
   if (!open) return null;
 
   async function fetchRepos() {
@@ -98,27 +119,6 @@ export function GitImportModal({
       setLoadingRepos(false);
     }
   }
-
-  const normalizedFilter = listFilter.trim().toLowerCase();
-  const filteredRepos = useMemo(() => {
-    if (!normalizedFilter) return repos;
-    return repos.filter(
-      (r) =>
-        r.fullName.toLowerCase().includes(normalizedFilter) ||
-        r.name.toLowerCase().includes(normalizedFilter) ||
-        r.namespace.toLowerCase().includes(normalizedFilter) ||
-        (r.description ? r.description.toLowerCase().includes(normalizedFilter) : false),
-    );
-  }, [repos, normalizedFilter]);
-
-  const selectableFilteredRepos = useMemo(
-    () => filteredRepos.filter((r) => !r.alreadyImported),
-    [filteredRepos],
-  );
-
-  const allFilteredSelected =
-    selectableFilteredRepos.length > 0 &&
-    selectableFilteredRepos.every((r) => selectedIds.has(r.id));
 
   function toggleSelect(id: string) {
     setSelectedIds((prev) => {
@@ -274,7 +274,7 @@ export function GitImportModal({
                 {patCredentials.length === 0 ? (
                   <div className="rounded-md border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">
                     ยังไม่มี Credential ประเภท <code>git_pat</code> —{' '}
-                    <Link href="/credentials" className="underline hover:text-white">
+                    <Link href="/settings" className="underline hover:text-white">
                       ไปเพิ่มที่หน้า Credentials Vault
                     </Link>
                   </div>
