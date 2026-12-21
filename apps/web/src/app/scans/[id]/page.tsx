@@ -215,9 +215,13 @@ export default function ScanDetailPage() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [artifactPreview]);
 
-  // Real-time SSE log subscription
+  // Real-time SSE log subscription — only open while the scan is active (queued/running)
+  const isScanActive = scanStatus === 'queued' || scanStatus === 'running';
   useEffect(() => {
-    if (!scanId) return;
+    if (!scanId || !isScanActive) {
+      setSseStatus('disconnected');
+      return;
+    }
 
     setSseStatus('connecting');
     const unsubscribe = subscribeScanLogStream(scanId, {
@@ -261,7 +265,7 @@ export default function ScanDetailPage() {
     return () => {
       unsubscribe();
     };
-  }, [scanId]);
+  }, [scanId, isScanActive]);
 
   // Auto-scroll plain-text log viewer
   useEffect(() => {

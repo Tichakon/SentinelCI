@@ -36,6 +36,7 @@ export function YamlEditor({
 
     const trimmed = value.trim();
     if (!trimmed) {
+      setInternalValidating(false);
       setInternalValidation(null);
       onValidationChange?.(null);
       return;
@@ -69,6 +70,7 @@ export function YamlEditor({
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      setInternalValidating(false);
     };
   }, [value, autoValidate, onValidationChange]);
 

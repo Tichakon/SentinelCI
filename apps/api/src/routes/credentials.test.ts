@@ -150,8 +150,21 @@ function createFakeDb(store: FakeStore): Database {
     }),
     update: (table: unknown) => ({
       set: (values: Record<string, unknown>) => ({
-        where: (cond: unknown) => ({
-          returning: async () => {
+        where: (cond: unknown) => {
+          const runUpdate = async () => {
+            if (table === systemPolicies) {
+              const ids = extractUuids(cond);
+              const updatedRows: Array<Record<string, unknown>> = [];
+              store.systemPolicies = store.systemPolicies.map((pol) => {
+                if (ids.includes(pol.id)) {
+                  const next = { ...pol, ...values } as FakeStore['systemPolicies'][number];
+                  updatedRows.push(next);
+                  return next;
+                }
+                return pol;
+              });
+              return updatedRows;
+            }
             if (table !== credentials) return [];
             const matched = filterCredsByCondition(cond);
             if (matched.length === 0) return [];
@@ -160,8 +173,12 @@ function createFakeDb(store: FakeStore): Database {
             const updated = { ...target, ...values } as CredRow;
             store.credentials[idx] = updated;
             return [updated];
-          },
-        }),
+          };
+          const promise = Promise.resolve().then(runUpdate);
+          return Object.assign(promise, {
+            returning: () => promise,
+          });
+        },
       }),
     }),
     delete: (table: unknown) => ({
@@ -285,6 +302,10 @@ describe('credential routes — ownership & IDOR protection', () => {
 
   it('blocks member from deleting another user credential and handles DELETE + FK SET NULL lifecycle cleanly', async () => {
     const store = makeStore();
+    store.systemPolicies.push({
+      id: '55555555-5555-4555-8555-555555555555',
+      defectdojoConfig: { credentialId: CRED_A_ID },
+    });
     const { app, tokenA, tokenB } = await buildApp(store);
     try {
       const crossDel = await app.inject({
@@ -304,6 +325,8 @@ describe('credential routes — ownership & IDOR protection', () => {
       expect(store.templateSources[0]?.credentialId).toBeNull();
       expect(store.projects[0]?.defaultCredentialId).toBeNull();
       expect(store.scans[0]?.credentialId).toBeNull();
+      // Linked DefectDojo credentialId in system_policies must also be cleared
+      expect(store.systemPolicies[0]?.defectdojoConfig.credentialId).toBeUndefined();
 
       const listAfter = await app.inject({
         method: 'GET',

@@ -51,6 +51,11 @@ function normalizeDate(value) {
   return null;
 }
 
+function normalizeEolValue(value) {
+  if (value === true) return true;
+  return normalizeDate(value);
+}
+
 async function fetchProduct(product) {
   const url = `https://endoflife.date/api/${product.apiSlug}.json`;
   const res = await fetch(url, {
@@ -68,7 +73,7 @@ async function fetchProduct(product) {
   for (const row of rows) {
     const cycle = String(row.cycle ?? '').trim();
     if (!cycle) continue;
-    const eol = normalizeDate(row.eol);
+    const eol = normalizeEolValue(row.eol);
     const eos = normalizeDate(row.support);
     cycles[cycle] = eos ? { eos, eol } : { eol };
   }
@@ -91,8 +96,8 @@ async function main() {
 // Do not hand-edit cycle dates; re-run: node scripts/update-eol-snapshot.mjs
 
 export interface EolCycleInfo {
-  /** End-of-Life date (YYYY-MM-DD) or null if not yet announced */
-  eol: string | null;
+  /** End-of-Life date (YYYY-MM-DD), \`true\` if already EOL without a specific date, or null if not yet announced */
+  eol: string | boolean | null;
   /** End-of-Active-Support date (YYYY-MM-DD), optional */
   eos?: string | null;
 }

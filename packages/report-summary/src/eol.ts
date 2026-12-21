@@ -75,20 +75,29 @@ function extractMajorMinor(raw: string): string | null {
   return m ? m[1] : null;
 }
 
+function extractDockerTagVersion(tag: string): string | null {
+  const trimmed = tag.trim();
+  if (!trimmed || trimmed === 'latest' || trimmed === 'stable' || trimmed === '*') {
+    return null;
+  }
+  const m = trimmed.match(/^v?(\d+(?:\.\d+)?)/i);
+  return m ? m[1] : null;
+}
+
 function extractCycleForProduct(product: string, rawVersion: string): string | null {
   const trimmed = rawVersion.trim();
   if (!trimmed || trimmed === 'latest' || trimmed === 'stable' || trimmed === '*') {
     return null;
   }
 
-  const cycles = EOL_SNAPSHOT[product]?.cycles;
+  const cycles = Object.hasOwn(EOL_SNAPSHOT, product) ? EOL_SNAPSHOT[product]?.cycles : undefined;
   const mm = extractMajorMinor(trimmed);
   const major = extractMajor(trimmed);
 
   // Prefer exact cycle key match in endoflife.date snapshot (major.minor before major)
   if (cycles) {
-    if (mm && cycles[mm]) return mm;
-    if (major && cycles[major]) return major;
+    if (mm && Object.hasOwn(cycles, mm)) return mm;
+    if (major && Object.hasOwn(cycles, major)) return major;
   }
 
   // Fallback heuristic when product/cycle is unknown
@@ -125,7 +134,7 @@ function evaluateCycle(
   eosDate: string | null;
   daysUntilEol: number | null;
 } {
-  const snapshot = EOL_SNAPSHOT[product];
+  const snapshot = Object.hasOwn(EOL_SNAPSHOT, product) ? EOL_SNAPSHOT[product] : undefined;
   const displayName = snapshot?.displayName ?? product;
   if (!snapshot || !cycle) {
     return {
@@ -137,7 +146,7 @@ function evaluateCycle(
     };
   }
 
-  const info = snapshot.cycles[cycle];
+  const info = Object.hasOwn(snapshot.cycles, cycle) ? snapshot.cycles[cycle] : undefined;
   if (!info) {
     return {
       displayName,
@@ -148,21 +157,34 @@ function evaluateCycle(
     };
   }
 
-  const eolDate = info.eol ?? null;
-  const eosDate = info.eos ?? null;
+  const eosDate = typeof info.eos === 'string' ? info.eos : null;
 
-  if (!eolDate) {
+  // Boolean `eol: true` means endoflife.date marks this cycle as already EOL without a specific date.
+  if (info.eol === true) {
     return {
       displayName,
-      status: 'supported',
+      status: 'eol',
       eolDate: null,
       eosDate,
       daysUntilEol: null,
     };
   }
 
-  const eolTime = Date.parse(`${eolDate}T00:00:00Z`);
-  if (Number.isNaN(eolTime)) {
+  const eolDate = typeof info.eol === 'string' ? info.eol : null;
+  const effectiveDate = eolDate ?? eosDate;
+
+  if (!effectiveDate) {
+    return {
+      displayName,
+      status: 'supported',
+      eolDate: null,
+      eosDate: null,
+      daysUntilEol: null,
+    };
+  }
+
+  const effectiveTime = Date.parse(`${effectiveDate}T00:00:00Z`);
+  if (Number.isNaN(effectiveTime)) {
     return {
       displayName,
       status: 'unknown',
@@ -172,7 +194,7 @@ function evaluateCycle(
     };
   }
 
-  const daysUntilEol = Math.ceil((eolTime - now.getTime()) / MS_PER_DAY);
+  const daysUntilEol = Math.ceil((effectiveTime - now.getTime()) / MS_PER_DAY);
   if (daysUntilEol <= 0) {
     return { displayName, status: 'eol', eolDate, eosDate, daysUntilEol };
   }
@@ -223,8 +245,10 @@ export function detectRepoEolFromFiles(
     product: string,
     detectedVersion: string,
     sourcePath: string,
+    versionForCycle?: string | null,
   ) => {
-    const cycle = extractCycleForProduct(product, detectedVersion);
+    const cycleSource = versionForCycle !== undefined ? versionForCycle : detectedVersion;
+    const cycle = cycleSource ? extractCycleForProduct(product, cycleSource) : null;
     const dedupeKey = `${ecosystem}|${product}|${cycle ?? detectedVersion}|${sourcePath}`;
     if (seen.has(dedupeKey)) return;
     seen.add(dedupeKey);
@@ -414,8 +438,16 @@ export function detectRepoEolFromFiles(
         if (!m?.[1]) continue;
         const parsed = parseDockerImageRef(m[1]);
         if (!parsed) continue;
-        const mappedProduct = DOCKER_IMAGE_TO_PRODUCT[parsed.imageName] ?? parsed.imageName;
-        pushItem('docker', mappedProduct, `${parsed.imageName}:${parsed.tag}`, file.path);
+        const mappedProduct = Object.hasOwn(DOCKER_IMAGE_TO_PRODUCT, parsed.imageName)
+          ? DOCKER_IMAGE_TO_PRODUCT[parsed.imageName]
+          : parsed.imageName;
+        pushItem(
+          'docker',
+          mappedProduct,
+          `${parsed.imageName}:${parsed.tag}`,
+          file.path,
+          extractDockerTagVersion(parsed.tag),
+        );
       }
       continue;
     }
@@ -427,8 +459,16 @@ export function detectRepoEolFromFiles(
         if (!m?.[1]) continue;
         const parsed = parseDockerImageRef(m[1]);
         if (!parsed) continue;
-        const mappedProduct = DOCKER_IMAGE_TO_PRODUCT[parsed.imageName] ?? parsed.imageName;
-        pushItem('docker', mappedProduct, `${parsed.imageName}:${parsed.tag}`, file.path);
+        const mappedProduct = Object.hasOwn(DOCKER_IMAGE_TO_PRODUCT, parsed.imageName)
+          ? DOCKER_IMAGE_TO_PRODUCT[parsed.imageName]
+          : parsed.imageName;
+        pushItem(
+          'docker',
+          mappedProduct,
+          `${parsed.imageName}:${parsed.tag}`,
+          file.path,
+          extractDockerTagVersion(parsed.tag),
+        );
       }
     }
   }

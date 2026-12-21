@@ -71,6 +71,10 @@ export default function ProjectsPage() {
       setUngroupedCount(groupRes.ungroupedCount);
       setCredentials(credRes.credentials);
       setTemplates(tmplRes.templates);
+      setSelectedGroupId((prev) => {
+        if (prev === 'all' || prev === 'ungrouped') return prev;
+        return groupRes.groups.some((g) => g.id === prev) ? prev : 'all';
+      });
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setUnauthorized(true);
@@ -251,10 +255,28 @@ export default function ProjectsPage() {
         </div>
       ) : filteredProjects.length === 0 ? (
         <div className="rounded-lg border border-dashed border-slate-700 bg-surface-900/60 p-10 text-center">
-          <p className="text-sm text-slate-300">ยังไม่มีโปรเจกต์ในระบบ</p>
-          <p className="mt-1 text-xs text-slate-400">
-            กดปุ่ม &ldquo;+ สร้างโปรเจกต์&rdquo; เพื่อเพิ่ม Git Repository และตั้งค่าเริ่มต้นสำหรับการสแกน
-          </p>
+          {projects.length === 0 ? (
+            <>
+              <p className="text-sm text-slate-300">ยังไม่มีโปรเจกต์ในระบบ</p>
+              <p className="mt-1 text-xs text-slate-400">
+                กดปุ่ม &ldquo;+ สร้างโปรเจกต์&rdquo; เพื่อเพิ่ม Git Repository และตั้งค่าเริ่มต้นสำหรับการสแกน
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="text-sm text-slate-300">ไม่พบโปรเจกต์ที่ตรงกับตัวกรองปัจจุบัน</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedGroupId('all');
+                  setSearch('');
+                }}
+                className="mt-3 rounded-md border border-slate-700 bg-surface-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-surface-700"
+              >
+                แสดงโปรเจกต์ทั้งหมด
+              </button>
+            </>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">

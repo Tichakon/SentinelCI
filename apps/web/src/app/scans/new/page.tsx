@@ -37,6 +37,8 @@ export default function NewScanPage() {
   const [branch, setBranch] = useState('main');
   const [credentialId, setCredentialId] = useState('');
   const [ignorePathsText, setIgnorePathsText] = useState('');
+  const [prefilledHadIgnorePaths, setPrefilledHadIgnorePaths] = useState(false);
+  const [ignorePathsDirty, setIgnorePathsDirty] = useState(false);
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
   const [useYamlOverride, setUseYamlOverride] = useState(false);
   const [yamlOverride, setYamlOverride] = useState(DEFAULT_OVERRIDE_YAML);
@@ -81,6 +83,8 @@ export default function NewScanPage() {
             setRepoUrl(project.repoUrl);
             setBranch(project.defaultBranch || 'main');
             setIgnorePathsText(ignorePathsToText(project.ignorePaths));
+            setPrefilledHadIgnorePaths((project.ignorePaths?.length ?? 0) > 0);
+            setIgnorePathsDirty(false);
             if (
               project.defaultCredentialId &&
               credRes.credentials.some((c) => c.id === project.defaultCredentialId)
@@ -108,6 +112,8 @@ export default function NewScanPage() {
             setRepoUrl(prevScan.repoUrl);
             setBranch(prevScan.branch);
             setIgnorePathsText(ignorePathsToText(prevScan.ignorePaths));
+            setPrefilledHadIgnorePaths((prevScan.ignorePaths?.length ?? 0) > 0);
+            setIgnorePathsDirty(false);
             if (
               prevScan.credentialId &&
               credRes.credentials.some((c) => c.id === prevScan.credentialId)
@@ -185,6 +191,8 @@ export default function NewScanPage() {
     setRepoUrl(project.repoUrl);
     setBranch(project.defaultBranch || 'main');
     setIgnorePathsText(ignorePathsToText(project.ignorePaths));
+    setPrefilledHadIgnorePaths((project.ignorePaths?.length ?? 0) > 0);
+    setIgnorePathsDirty(false);
     setCredentialId(
       project.defaultCredentialId &&
         credentials.some((c) => c.id === project.defaultCredentialId)
@@ -241,13 +249,21 @@ export default function NewScanPage() {
         templateIdToUse = createdTemplate.template.id;
       }
 
+      const parsedIgnorePaths = parseIgnorePathsText(ignorePathsText);
+      const ignorePathsPayload =
+        parsedIgnorePaths.length > 0
+          ? parsedIgnorePaths
+          : prefilledHadIgnorePaths && ignorePathsDirty
+            ? []
+            : undefined;
+
       const res = await api.createScan({
         projectId,
         repoUrl: repoUrl.trim(),
         branch: branch.trim() || 'main',
         templateId: templateIdToUse,
         credentialId: credentialId || null,
-        ignorePaths: parseIgnorePathsText(ignorePathsText),
+        ...(ignorePathsPayload !== undefined ? { ignorePaths: ignorePathsPayload } : {}),
       });
 
       router.push(`/scans/${res.scan.id}`);
@@ -359,7 +375,13 @@ export default function NewScanPage() {
             </div>
           </div>
 
-          <IgnorePathsField value={ignorePathsText} onChange={setIgnorePathsText} />
+          <IgnorePathsField
+            value={ignorePathsText}
+            onChange={(next) => {
+              setIgnorePathsText(next);
+              setIgnorePathsDirty(true);
+            }}
+          />
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div>

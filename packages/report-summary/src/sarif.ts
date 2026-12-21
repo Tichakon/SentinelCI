@@ -77,6 +77,14 @@ function parseSecuritySeverity(props?: Record<string, unknown>): number | null {
   return null;
 }
 
+function asNonEmptyString(value: unknown): string | undefined {
+  if (typeof value !== 'string') {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
 function mapSarifSeverity(result: SarifResult, rule?: SarifRule): Severity {
   const secSeverity =
     parseSecuritySeverity(result.properties) ?? parseSecuritySeverity(rule?.properties);
@@ -89,7 +97,11 @@ function mapSarifSeverity(result: SarifResult, rule?: SarifRule): Severity {
     return 'info';
   }
 
-  const level = (result.level ?? rule?.defaultConfiguration?.level ?? '').toLowerCase();
+  const rawLevel =
+    asNonEmptyString(result.level) ??
+    asNonEmptyString(rule?.defaultConfiguration?.level) ??
+    '';
+  const level = rawLevel.toLowerCase();
   switch (level) {
     case 'error':
       return 'high';
@@ -113,7 +125,10 @@ export function parseSarifObject(sarif: SarifLog): ParsedReportSummary {
   let primaryTool = 'SARIF';
 
   for (const run of sarif.runs) {
-    const driverName = run?.tool?.driver?.name?.trim() || 'SARIF';
+    if (!run || typeof run !== 'object') {
+      continue;
+    }
+    const driverName = asNonEmptyString(run?.tool?.driver?.name) || 'SARIF';
     if (primaryTool === 'SARIF' && driverName !== 'SARIF') {
       primaryTool = driverName;
     }
@@ -121,7 +136,7 @@ export function parseSarifObject(sarif: SarifLog): ParsedReportSummary {
     const ruleMap = new Map<string, SarifRule>();
     if (Array.isArray(run?.tool?.driver?.rules)) {
       for (const rule of run.tool.driver.rules) {
-        if (rule && typeof rule.id === 'string') {
+        if (rule && typeof rule === 'object' && typeof rule.id === 'string') {
           ruleMap.set(rule.id, rule);
         }
       }
@@ -140,9 +155,9 @@ export function parseSarifObject(sarif: SarifLog): ParsedReportSummary {
       const rule = ruleId ? ruleMap.get(ruleId) : undefined;
       const severity = mapSarifSeverity(result, rule);
 
-      const messageText = result.message?.text?.trim();
-      const shortDesc = rule?.shortDescription?.text?.trim();
-      const fullDesc = rule?.fullDescription?.text?.trim();
+      const messageText = asNonEmptyString(result.message?.text);
+      const shortDesc = asNonEmptyString(rule?.shortDescription?.text);
+      const fullDesc = asNonEmptyString(rule?.fullDescription?.text);
 
       const title = messageText || shortDesc || ruleId || 'SARIF Finding';
       const description =
@@ -152,7 +167,11 @@ export function parseSarifObject(sarif: SarifLog): ParsedReportSummary {
             ? shortDesc
             : undefined;
 
-      const physicalLocation = result.locations?.[0]?.physicalLocation;
+      const firstLocation = Array.isArray(result.locations) ? result.locations[0] : undefined;
+      const physicalLocation =
+        firstLocation && typeof firstLocation === 'object'
+          ? firstLocation.physicalLocation
+          : undefined;
       const filePath = physicalLocation?.artifactLocation?.uri;
       const startLine = physicalLocation?.region?.startLine;
 

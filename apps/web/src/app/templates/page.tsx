@@ -60,6 +60,7 @@ export default function TemplatesPage() {
   const [deleteSourceTarget, setDeleteSourceTarget] = useState<TemplateSourceRecord | null>(null);
   const [deleteSourceCascade, setDeleteSourceCascade] = useState(false);
   const [deletingSource, setDeletingSource] = useState(false);
+  const [deleteModalError, setDeleteModalError] = useState<string | null>(null);
 
   // Sidebar search & filter
   const [searchQuery, setSearchQuery] = useState('');
@@ -280,6 +281,7 @@ export default function TemplatesPage() {
   async function handleConfirmDeleteSource() {
     if (!deleteSourceTarget) return;
     setDeletingSource(true);
+    setDeleteModalError(null);
     setError(null);
     setNotice(null);
     try {
@@ -300,6 +302,7 @@ export default function TemplatesPage() {
       }
       setDeleteSourceTarget(null);
       setDeleteSourceCascade(false);
+      setDeleteModalError(null);
       await loadAll();
       setNotice(
         deleteSourceCascade
@@ -307,7 +310,9 @@ export default function TemplatesPage() {
           : `ลบ Git Source "${removedName}" แล้ว (เก็บ template เดิมไว้เป็น Custom Template)`,
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to delete template source');
+      setDeleteModalError(
+        err instanceof Error ? err.message : 'Failed to delete template source',
+      );
     } finally {
       setDeletingSource(false);
     }
@@ -354,6 +359,7 @@ export default function TemplatesPage() {
   async function handleConfirmDeleteTemplate() {
     if (!deleteTemplateTarget) return;
     setDeletingTemplate(true);
+    setDeleteModalError(null);
     setError(null);
     setNotice(null);
     try {
@@ -366,9 +372,10 @@ export default function TemplatesPage() {
         applyEditorState('/custom', 'custom-security.yml', NEW_TEMPLATE_STARTER);
       }
       setDeleteTemplateTarget(null);
+      setDeleteModalError(null);
       setNotice(`ลบ Template "${removedName}" เรียบร้อยแล้ว`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to delete template');
+      setDeleteModalError(err instanceof Error ? err.message : 'Failed to delete template');
     } finally {
       setDeletingTemplate(false);
     }
@@ -850,11 +857,19 @@ export default function TemplatesPage() {
               </span>{' '}
               หรือไม่? ประวัติการสแกนเดิมที่เคยใช้ Template นี้จะยังคงอยู่
             </p>
+            {deleteModalError && (
+              <div className="rounded-md border border-rose-500/40 bg-rose-950/40 px-3 py-2 text-xs text-rose-200">
+                {deleteModalError}
+              </div>
+            )}
             <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
                 disabled={deletingTemplate}
-                onClick={() => setDeleteTemplateTarget(null)}
+                onClick={() => {
+                  setDeleteTemplateTarget(null);
+                  setDeleteModalError(null);
+                }}
                 className="rounded-md border border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-surface-800"
               >
                 ยกเลิก
@@ -902,6 +917,11 @@ export default function TemplatesPage() {
                 </span>
               </label>
             )}
+            {deleteModalError && (
+              <div className="rounded-md border border-rose-500/40 bg-rose-950/40 px-3 py-2 text-xs text-rose-200">
+                {deleteModalError}
+              </div>
+            )}
             <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
@@ -909,6 +929,7 @@ export default function TemplatesPage() {
                 onClick={() => {
                   setDeleteSourceTarget(null);
                   setDeleteSourceCascade(false);
+                  setDeleteModalError(null);
                 }}
                 className="rounded-md border border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-surface-800"
               >

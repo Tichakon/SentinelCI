@@ -2,8 +2,8 @@
 // Do not hand-edit cycle dates; re-run: node scripts/update-eol-snapshot.mjs
 
 export interface EolCycleInfo {
-  /** End-of-Life date (YYYY-MM-DD) or null if not yet announced */
-  eol: string | null;
+  /** End-of-Life date (YYYY-MM-DD), `true` if already EOL without a specific date, or null if not yet announced */
+  eol: string | boolean | null;
   /** End-of-Active-Support date (YYYY-MM-DD), optional */
   eos?: string | null;
 }
@@ -20,13 +20,13 @@ export const EOL_SNAPSHOT: Record<string, EolProductSnapshot> = {
     "displayName": "Node.js",
     "cycles": {
       "1": {
-        "eol": null
+        "eol": true
       },
       "2": {
-        "eol": null
+        "eol": true
       },
       "3": {
-        "eol": null
+        "eol": true
       },
       "4": {
         "eos": "2017-04-01",

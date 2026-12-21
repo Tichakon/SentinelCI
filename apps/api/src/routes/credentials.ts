@@ -567,6 +567,27 @@ export async function registerCredentialRoutes(
         return reply.code(404).send({ error: 'Credential not found' });
       }
 
+      // Unlink any system_policies.defectdojoConfig referencing the deleted credential
+      const policies = await db
+        .select({
+          id: systemPolicies.id,
+          defectdojoConfig: systemPolicies.defectdojoConfig,
+        })
+        .from(systemPolicies);
+
+      for (const pol of policies) {
+        if (pol.defectdojoConfig?.credentialId === existing.id) {
+          const { credentialId: _removed, ...restConfig } = pol.defectdojoConfig;
+          await db
+            .update(systemPolicies)
+            .set({
+              defectdojoConfig: restConfig,
+              updatedAt: new Date(),
+            })
+            .where(eq(systemPolicies.id, pol.id));
+        }
+      }
+
       return reply.code(204).send();
     },
   );
