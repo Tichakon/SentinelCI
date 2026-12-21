@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { FastifyInstance } from 'fastify';
-import { desc, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   credentials,
@@ -20,8 +20,14 @@ import {
   type CredentialType,
   type Database,
 } from '@scanner/db';
-import { authenticate } from './auth.js';
+import { authenticate, canAccessOwnedResource, isAdmin } from './auth.js';
 import { validateGitUrl } from '../services/git-sync.js';
+import {
+  assertNoRedirectResponse,
+  assertSafeDnsResolution,
+  validateSafeHttpUrl,
+  type DnsLookupImpl,
+} from '../services/url-safety.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -131,31 +137,48 @@ async function buildUsageMap(db: Database): Promise<Map<string, CredentialUsageI
   return usageMap;
 }
 
+export interface CredentialRoutesOptions {
+  fetchImpl?: typeof fetch;
+  lookupImpl?: DnsLookupImpl;
+}
+
 export async function registerCredentialRoutes(
   app: FastifyInstance,
   db: Database,
   masterEncryptionKey: string,
+  options?: CredentialRoutesOptions,
 ): Promise<void> {
+  const fetchFn = options?.fetchImpl ?? fetch;
+
   app.get(
     '/api/credentials',
     { preHandler: authenticate },
-    async (_request, reply) => {
-      const [rows, usageMap] = await Promise.all([
-        db
-          .select({
-            id: credentials.id,
-            name: credentials.name,
-            type: credentials.type,
-            description: credentials.description,
-            expiresAt: credentials.expiresAt,
-            createdBy: credentials.createdBy,
-            createdAt: credentials.createdAt,
-            updatedAt: credentials.updatedAt,
-          })
-          .from(credentials)
-          .orderBy(desc(credentials.createdAt)),
+    async (request, reply) => {
+      const credQuery = db
+        .select({
+          id: credentials.id,
+          name: credentials.name,
+          type: credentials.type,
+          description: credentials.description,
+          expiresAt: credentials.expiresAt,
+          createdBy: credentials.createdBy,
+          createdAt: credentials.createdAt,
+          updatedAt: credentials.updatedAt,
+        })
+        .from(credentials);
+
+      const [rawRows, usageMap] = await Promise.all([
+        isAdmin(request.user)
+          ? credQuery.orderBy(desc(credentials.createdAt))
+          : credQuery
+              .where(eq(credentials.createdBy, request.user.id))
+              .orderBy(desc(credentials.createdAt)),
         buildUsageMap(db),
       ]);
+
+      const rows = rawRows.filter((row) =>
+        canAccessOwnedResource(row.createdBy, request.user),
+      );
 
       const enriched = rows.map((row) => {
         const items = usageMap.get(row.id) ?? [];
@@ -251,7 +274,7 @@ export async function registerCredentialRoutes(
         .where(eq(credentials.id, params.data.id))
         .limit(1);
 
-      if (!existing) {
+      if (!existing || !canAccessOwnedResource(existing.createdBy, request.user)) {
         return reply.code(404).send({ error: 'Credential not found' });
       }
 
@@ -336,7 +359,7 @@ export async function registerCredentialRoutes(
           .where(eq(credentials.id, parsed.data.credentialId))
           .limit(1);
 
-        if (!existing) {
+        if (!existing || !canAccessOwnedResource(existing.createdBy, request.user)) {
           return reply.code(404).send({ error: 'Credential not found' });
         }
         credType = existing.type;
@@ -379,6 +402,12 @@ export async function registerCredentialRoutes(
         let safeUrl: string;
         try {
           safeUrl = validateGitUrl(testUrl);
+          if (!options?.fetchImpl || options?.lookupImpl) {
+            await assertSafeDnsResolution(
+              new URL(safeUrl).hostname,
+              options?.lookupImpl,
+            );
+          }
         } catch (err) {
           return reply.send({
             ok: false,
@@ -451,14 +480,31 @@ export async function registerCredentialRoutes(
       }
 
       if (testUrl) {
+        let safeBaseUrl: string;
+        try {
+          safeBaseUrl = validateSafeHttpUrl(testUrl, 'API URL');
+          if (!options?.fetchImpl || options?.lookupImpl) {
+            await assertSafeDnsResolution(
+              new URL(safeBaseUrl).hostname,
+              options?.lookupImpl,
+            );
+          }
+        } catch (err) {
+          return reply.send({
+            ok: false,
+            message: err instanceof Error ? err.message : 'Invalid API URL',
+          });
+        }
+
         const apiToken = kv.apiToken || kv.DEFECTDOJO_API_TOKEN || kv.token;
         if (apiToken) {
           try {
-            const base = testUrl.replace(/\/+$/, '');
-            const res = await fetch(`${base}/api/v2/users/?limit=1`, {
+            const res = await fetchFn(`${safeBaseUrl}/api/v2/users/?limit=1`, {
               headers: { Authorization: `Token ${apiToken}` },
+              redirect: 'manual',
               signal: AbortSignal.timeout(8_000),
             });
+            assertNoRedirectResponse(res);
             if (res.ok) {
               return reply.send({
                 ok: true,
@@ -498,9 +544,23 @@ export async function registerCredentialRoutes(
         return reply.code(400).send({ error: 'Invalid credential ID' });
       }
 
+      const [existing] = await db
+        .select({ id: credentials.id, createdBy: credentials.createdBy })
+        .from(credentials)
+        .where(eq(credentials.id, params.data.id))
+        .limit(1);
+
+      if (!existing || !canAccessOwnedResource(existing.createdBy, request.user)) {
+        return reply.code(404).send({ error: 'Credential not found' });
+      }
+
+      const deleteWhere = isAdmin(request.user)
+        ? eq(credentials.id, existing.id)
+        : and(eq(credentials.id, existing.id), eq(credentials.createdBy, request.user.id));
+
       const deleted = await db
         .delete(credentials)
-        .where(eq(credentials.id, params.data.id))
+        .where(deleteWhere)
         .returning({ id: credentials.id });
 
       if (deleted.length === 0) {

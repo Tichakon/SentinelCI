@@ -9,7 +9,7 @@ import {
   repoUrlMatchKey,
   type Database,
 } from '@scanner/db';
-import { authenticate } from './auth.js';
+import { authenticate, canAccessOwnedResource } from './auth.js';
 import {
   listRemoteBranches,
   parseCredentialForGit,
@@ -63,8 +63,8 @@ export async function registerGitRoutes(
           .from(credentials)
           .where(eq(credentials.id, parsed.data.credentialId))
           .limit(1);
-        if (!cred) {
-          return reply.code(400).send({ error: 'Selected credential not found' });
+        if (!cred || !canAccessOwnedResource(cred.createdBy, request.user)) {
+          return reply.code(404).send({ error: 'Selected credential not found' });
         }
         const decrypted = decryptSecret(cred.encryptedPayload, masterEncryptionKey);
         gitCreds = parseCredentialForGit(cred.type, decrypted);
@@ -101,7 +101,7 @@ export async function registerGitRoutes(
         .where(eq(credentials.id, parsed.data.credentialId))
         .limit(1);
 
-      if (!cred) {
+      if (!cred || !canAccessOwnedResource(cred.createdBy, request.user)) {
         return reply.code(404).send({ error: 'ไม่พบ Credential ที่เลือก' });
       }
 

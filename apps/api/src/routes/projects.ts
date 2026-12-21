@@ -12,7 +12,7 @@ import {
   templates,
   type Database,
 } from '@scanner/db';
-import { authenticate } from './auth.js';
+import { authenticate, canAccessOwnedResource, isAdmin } from './auth.js';
 import { validateGitUrl } from '../services/git-sync.js';
 import { findProjectByRepoUrl } from '../services/project-resolver.js';
 import { selectLatestCompletedScanPerProject } from '../services/dashboard-summary.js';
@@ -93,7 +93,22 @@ export async function registerProjectRoutes(
             .where(eq(scans.createdBy, request.user.id))
             .orderBy(desc(scans.createdAt)),
           db.select({ id: templates.id, name: templates.name }).from(templates),
-          db.select({ id: credentials.id, name: credentials.name }).from(credentials),
+          isAdmin(request.user)
+            ? db
+                .select({
+                  id: credentials.id,
+                  name: credentials.name,
+                  createdBy: credentials.createdBy,
+                })
+                .from(credentials)
+            : db
+                .select({
+                  id: credentials.id,
+                  name: credentials.name,
+                  createdBy: credentials.createdBy,
+                })
+                .from(credentials)
+                .where(eq(credentials.createdBy, request.user.id)),
           db
             .select({
               id: projectGroups.id,
@@ -104,8 +119,13 @@ export async function registerProjectRoutes(
             .where(eq(projectGroups.createdBy, request.user.id)),
         ]);
 
+      const accessibleCredentials = allCredentials.filter((c) =>
+        canAccessOwnedResource(c.createdBy, request.user),
+      );
       const templateNameById = new Map(allTemplates.map((t) => [t.id, t.name]));
-      const credentialNameById = new Map(allCredentials.map((c) => [c.id, c.name]));
+      const credentialNameById = new Map(
+        accessibleCredentials.map((c) => [c.id, c.name]),
+      );
       const groupById = new Map(userGroups.map((g) => [g.id, g]));
 
       const scansByProject = new Map<string, typeof userScans>();
@@ -184,7 +204,11 @@ export async function registerProjectRoutes(
           : Promise.resolve([]),
         project.defaultCredentialId
           ? db
-              .select({ id: credentials.id, name: credentials.name })
+              .select({
+                id: credentials.id,
+                name: credentials.name,
+                createdBy: credentials.createdBy,
+              })
               .from(credentials)
               .where(eq(credentials.id, project.defaultCredentialId))
               .limit(1)
@@ -202,13 +226,19 @@ export async function registerProjectRoutes(
           : Promise.resolve([]),
       ]);
 
+      const visibleCredential =
+        defaultCredential[0] &&
+        canAccessOwnedResource(defaultCredential[0].createdBy, request.user)
+          ? defaultCredential[0]
+          : null;
+
       return reply.send({
         project: {
           ...project,
           groupName: groupRow[0]?.name ?? null,
           groupColor: groupRow[0]?.color ?? null,
           defaultTemplateName: defaultTemplate[0]?.name ?? null,
-          defaultCredentialName: defaultCredential[0]?.name ?? null,
+          defaultCredentialName: visibleCredential?.name ?? null,
           scanCount: projectScans.length,
           latestScan: projectScans[0] ?? null,
         },
@@ -267,12 +297,12 @@ export async function registerProjectRoutes(
 
       if (parsed.data.defaultCredentialId) {
         const [cred] = await db
-          .select({ id: credentials.id })
+          .select({ id: credentials.id, createdBy: credentials.createdBy })
           .from(credentials)
           .where(eq(credentials.id, parsed.data.defaultCredentialId))
           .limit(1);
-        if (!cred) {
-          return reply.code(400).send({ error: 'Selected credential not found' });
+        if (!cred || !canAccessOwnedResource(cred.createdBy, request.user)) {
+          return reply.code(404).send({ error: 'Selected credential not found' });
         }
       }
 
@@ -404,12 +434,12 @@ export async function registerProjectRoutes(
 
       if (parsed.data.defaultCredentialId) {
         const [cred] = await db
-          .select({ id: credentials.id })
+          .select({ id: credentials.id, createdBy: credentials.createdBy })
           .from(credentials)
           .where(eq(credentials.id, parsed.data.defaultCredentialId))
           .limit(1);
-        if (!cred) {
-          return reply.code(400).send({ error: 'Selected credential not found' });
+        if (!cred || !canAccessOwnedResource(cred.createdBy, request.user)) {
+          return reply.code(404).send({ error: 'Selected credential not found' });
         }
       }
 
@@ -481,12 +511,12 @@ export async function registerProjectRoutes(
 
       if (data.credentialId) {
         const [cred] = await db
-          .select({ id: credentials.id })
+          .select({ id: credentials.id, createdBy: credentials.createdBy })
           .from(credentials)
           .where(eq(credentials.id, data.credentialId))
           .limit(1);
-        if (!cred) {
-          return reply.code(400).send({ error: 'Selected credential not found' });
+        if (!cred || !canAccessOwnedResource(cred.createdBy, request.user)) {
+          return reply.code(404).send({ error: 'Selected credential not found' });
         }
       }
 

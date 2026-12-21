@@ -39,15 +39,16 @@ function createFakeDb(store: FakeStore): Database {
 
   return {
     select: () => ({
-      from: (table: unknown) => ({
-        where: (_cond: unknown) => ({
-          limit: async (_n: number) => {
-            const list = getList(table);
-            // Return first item if matching test IDs are present; tests control store contents
-            return list.slice(0, 1);
-          },
-        }),
-      }),
+      from: (table: unknown) => {
+        const list = getList(table);
+        const promise = Promise.resolve(list);
+        return Object.assign(promise, {
+          orderBy: async () => list,
+          where: (_cond: unknown) => ({
+            limit: async (_n: number) => list.slice(0, 1),
+          }),
+        });
+      },
     }),
     update: (table: unknown) => ({
       set: (values: Record<string, unknown>) => ({
@@ -89,7 +90,11 @@ function createFakeDb(store: FakeStore): Database {
   } as unknown as Database;
 }
 
-async function buildApp(store: FakeStore): Promise<{ app: FastifyInstance; token: string }> {
+async function buildApp(store: FakeStore): Promise<{
+  app: FastifyInstance;
+  token: string;
+  memberToken: string;
+}> {
   const app = Fastify();
   await app.register(jwt, { secret: 'test-secret-for-templates' });
   await registerTemplateRoutes(app, createFakeDb(store), '0'.repeat(64));
@@ -99,7 +104,12 @@ async function buildApp(store: FakeStore): Promise<{ app: FastifyInstance; token
     email: 'tester@example.com',
     role: 'admin',
   });
-  return { app, token };
+  const memberToken = app.jwt.sign({
+    id: '00000000-0000-4000-8000-000000000002',
+    email: 'member@example.com',
+    role: 'member',
+  });
+  return { app, token, memberToken };
 }
 
 function makeSampleStore(): FakeStore {
@@ -217,6 +227,82 @@ describe('template & template-source routes', () => {
       expect(res.json()).toEqual({ deleted: true, deletedTemplatesCount: 1 });
       expect(store.sources).toHaveLength(0);
       expect(store.templates).toHaveLength(0);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('rejects member mutations on templates and template sources with 403 while allowing reads and validate', async () => {
+    const store = makeSampleStore();
+    const { app, memberToken } = await buildApp(store);
+    try {
+      const mutationCalls = [
+        {
+          method: 'POST' as const,
+          url: '/api/template-sources',
+          payload: { name: 'Evil', gitUrl: 'https://github.com/acme/tpl.git', branch: 'main' },
+        },
+        {
+          method: 'PUT' as const,
+          url: `/api/template-sources/${SOURCE_ID}`,
+          payload: { name: 'Hijacked' },
+        },
+        {
+          method: 'DELETE' as const,
+          url: `/api/template-sources/${SOURCE_ID}`,
+        },
+        {
+          method: 'POST' as const,
+          url: `/api/template-sources/${SOURCE_ID}/sync`,
+        },
+        {
+          method: 'POST' as const,
+          url: '/api/templates',
+          payload: { folderPath: '/custom', name: 'evil.yml', yamlContent: 'stages:\n  - test\n' },
+        },
+        {
+          method: 'PUT' as const,
+          url: `/api/templates/${TEMPLATE_ID}`,
+          payload: { name: 'hijacked.yml' },
+        },
+        {
+          method: 'DELETE' as const,
+          url: `/api/templates/${TEMPLATE_ID}`,
+        },
+      ];
+
+      for (const req of mutationCalls) {
+        const res = await app.inject({
+          ...req,
+          headers: { authorization: `Bearer ${memberToken}` },
+        });
+        expect(res.statusCode).toBe(403);
+      }
+
+      // Read-only and validate endpoints remain available to members
+      const listTemplatesRes = await app.inject({
+        method: 'GET',
+        url: '/api/templates',
+        headers: { authorization: `Bearer ${memberToken}` },
+      });
+      expect(listTemplatesRes.statusCode).toBe(200);
+
+      const listSourcesRes = await app.inject({
+        method: 'GET',
+        url: '/api/template-sources',
+        headers: { authorization: `Bearer ${memberToken}` },
+      });
+      expect(listSourcesRes.statusCode).toBe(200);
+
+      const validateRes = await app.inject({
+        method: 'POST',
+        url: '/api/templates/validate',
+        headers: { authorization: `Bearer ${memberToken}` },
+        payload: {
+          yamlContent: 'stages:\n  - security\njob1:\n  stage: security\n  image: alpine:3.20\n  script:\n    - echo ok\n',
+        },
+      });
+      expect(validateRes.statusCode).toBe(200);
     } finally {
       await app.close();
     }

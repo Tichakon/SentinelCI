@@ -1,7 +1,7 @@
 # 026 — ปิดช่องโหว่ IDOR / สิทธิ์ข้ามผู้ใช้ และ SSRF ฝั่ง API
 
 **ขนาด:** M (1–2 sessions)
-**สถานะ:** เปิด — **P0 Security**
+**สถานะ:** เสร็จแล้ว — **P0 Security**
 
 ## ปัญหา
 1. **IDOR + Secret Exfiltration บน Credentials** (`apps/api/src/routes/credentials.ts`, `git.ts`, `scans.ts`, `projects.ts`, `templates.ts`) — ไม่มีเช็ก `createdBy` หรือสิทธิ์ `admin` ทำให้ผู้ใช้ `member` ดู/แก้/ลบ Credential ของผู้ใช้คนอื่นได้ และส่ง `testUrl`/`baseUrl` ที่ควบคุมเพื่อดึง plaintext PAT/API token ออกไปได้
@@ -16,7 +16,7 @@
 - เพิ่ม route tests ครอบคลุมสิทธิ์ข้ามผู้ใช้และเคส DELETE + FK
 
 ## เกณฑ์ยอมรับ (Acceptance)
-- [ ] เพิ่ม ownership/admin guards ใน `credentials.ts`, `scans.ts`, `scan-artifacts.ts`, `engagement-report.ts`, `templates.ts`, `git.ts`
-- [ ] ปิด SSRF ใน `credentials.ts` และ `git-provider.ts` + ปฏิเสธ embedded credentials ใน `validateGitUrl`
-- [ ] เพิ่ม unit/route tests สำหรับ cross-user access (ต้องได้ 403/404) และ SSRF blocked cases
-- [ ] `npm test`, `npm run typecheck` ผ่าน + rebuild `api` + อัปเดต `apps/web/content/USER_GUIDE.md`
+- [x] เพิ่ม ownership/admin guards ใน `credentials.ts`, `scans.ts`, `scan-artifacts.ts`, `engagement-report.ts`, `templates.ts`, `git.ts`
+- [x] ปิด SSRF ใน `credentials.ts` และ `git-provider.ts` + ปฏิเสธ embedded credentials ใน `validateGitUrl`
+- [x] เพิ่ม unit/route tests สำหรับ cross-user access (ต้องได้ 403/404) และ SSRF blocked cases
+- [x] `npm test`, `npm run typecheck` ผ่าน + rebuild `api` + อัปเดต `apps/web/content/USER_GUIDE.md`

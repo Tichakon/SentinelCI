@@ -3,6 +3,7 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { promisify } from 'node:util';
+import { assertSafeDnsResolution, isBlockedHostname } from './url-safety.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -41,6 +42,22 @@ export function validateGitUrl(rawUrl: string): string {
 
   if (!parsed.hostname) {
     throw new Error('Invalid Git URL: missing hostname');
+  }
+
+  if (parsed.protocol === 'https:' && (parsed.username || parsed.password)) {
+    throw new Error(
+      'Invalid Git URL: embedded credentials are not allowed; use Credentials Vault instead',
+    );
+  }
+
+  if (parsed.protocol === 'ssh:' && parsed.password) {
+    throw new Error(
+      'Invalid Git URL: embedded password is not allowed; use Credentials Vault instead',
+    );
+  }
+
+  if (isBlockedHostname(parsed.hostname)) {
+    throw new Error('Invalid Git URL: host is not allowed for security reasons');
   }
 
   return parsed.toString();
@@ -147,6 +164,7 @@ export async function listRemoteBranches(options: {
   credentials?: GitSyncCredentials;
 }): Promise<string[]> {
   const safeUrl = validateGitUrl(options.gitUrl);
+  await assertSafeDnsResolution(new URL(safeUrl).hostname);
   const workDir = await mkdtemp(join(tmpdir(), 'scanner-branches-'));
 
   try {
@@ -207,6 +225,7 @@ export async function syncTemplatesFromGit(options: {
   credentials?: GitSyncCredentials;
 }): Promise<{ commitSha: string; files: SyncedTemplateFile[] }> {
   const safeUrl = validateGitUrl(options.gitUrl);
+  await assertSafeDnsResolution(new URL(safeUrl).hostname);
   const branch = options.branch.trim() || 'main';
   if (branch.startsWith('-')) {
     throw new Error('Invalid branch name');

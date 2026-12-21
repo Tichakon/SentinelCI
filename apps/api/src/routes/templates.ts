@@ -14,7 +14,7 @@ import {
   validatePipelinePolicy,
   type SecurityPolicy,
 } from '@scanner/pipeline-core';
-import { authenticate } from './auth.js';
+import { authenticate, canAccessOwnedResource, requireAdmin } from './auth.js';
 import {
   parseCredentialForGit,
   syncTemplatesFromGit,
@@ -82,7 +82,7 @@ export async function registerTemplateRoutes(
 
   app.post(
     '/api/template-sources',
-    { preHandler: authenticate },
+    { preHandler: requireAdmin },
     async (request, reply) => {
       const parsed = createSourceSchema.safeParse(request.body);
       if (!parsed.success) {
@@ -98,6 +98,17 @@ export async function registerTemplateRoutes(
         return reply.code(400).send({
           error: err instanceof Error ? err.message : 'Invalid Git URL',
         });
+      }
+
+      if (parsed.data.credentialId) {
+        const [cred] = await db
+          .select({ id: credentials.id, createdBy: credentials.createdBy })
+          .from(credentials)
+          .where(eq(credentials.id, parsed.data.credentialId))
+          .limit(1);
+        if (!cred || !canAccessOwnedResource(cred.createdBy, request.user)) {
+          return reply.code(404).send({ error: 'Selected credential not found' });
+        }
       }
 
       const [created] = await db
@@ -116,7 +127,7 @@ export async function registerTemplateRoutes(
 
   app.put(
     '/api/template-sources/:id',
-    { preHandler: authenticate },
+    { preHandler: requireAdmin },
     async (request, reply) => {
       const params = idParamSchema.safeParse(request.params);
       if (!params.success) {
@@ -151,6 +162,17 @@ export async function registerTemplateRoutes(
         }
       }
 
+      if (parsed.data.credentialId) {
+        const [cred] = await db
+          .select({ id: credentials.id, createdBy: credentials.createdBy })
+          .from(credentials)
+          .where(eq(credentials.id, parsed.data.credentialId))
+          .limit(1);
+        if (!cred || !canAccessOwnedResource(cred.createdBy, request.user)) {
+          return reply.code(404).send({ error: 'Selected credential not found' });
+        }
+      }
+
       const [updated] = await db
         .update(templateSources)
         .set({
@@ -171,7 +193,7 @@ export async function registerTemplateRoutes(
 
   app.delete(
     '/api/template-sources/:id',
-    { preHandler: authenticate },
+    { preHandler: requireAdmin },
     async (request, reply) => {
       const params = idParamSchema.safeParse(request.params);
       if (!params.success) {
@@ -212,7 +234,7 @@ export async function registerTemplateRoutes(
 
   app.post(
     '/api/template-sources/:id/sync',
-    { preHandler: authenticate },
+    { preHandler: requireAdmin },
     async (request, reply) => {
       const params = idParamSchema.safeParse(request.params);
       if (!params.success) {
@@ -311,7 +333,7 @@ export async function registerTemplateRoutes(
 
   app.post(
     '/api/templates',
-    { preHandler: authenticate },
+    { preHandler: requireAdmin },
     async (request, reply) => {
       const parsed = createTemplateSchema.safeParse(request.body);
       if (!parsed.success) {
@@ -335,7 +357,7 @@ export async function registerTemplateRoutes(
 
   app.put(
     '/api/templates/:id',
-    { preHandler: authenticate },
+    { preHandler: requireAdmin },
     async (request, reply) => {
       const params = idParamSchema.safeParse(request.params);
       if (!params.success) {
@@ -376,7 +398,7 @@ export async function registerTemplateRoutes(
 
   app.delete(
     '/api/templates/:id',
-    { preHandler: authenticate },
+    { preHandler: requireAdmin },
     async (request, reply) => {
       const params = idParamSchema.safeParse(request.params);
       if (!params.success) {
