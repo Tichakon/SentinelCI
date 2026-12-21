@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import {
   copyFile,
   lstat,
@@ -5,6 +6,8 @@ import {
   readdir,
   readFile,
   realpath,
+  rename,
+  rm,
   writeFile,
 } from 'node:fs/promises';
 import {
@@ -25,6 +28,37 @@ import {
 } from '@scanner/report-summary';
 
 const MAX_REPORT_PARSE_BYTES = 20 * 1024 * 1024; // 20 MB
+const ATOMIC_TMP_PREFIX = '.sentinelci-tmp-';
+
+async function copyFileAtomic(sourcePath: string, targetPath: string): Promise<void> {
+  const dir = dirname(targetPath);
+  const tmpPath = join(dir, `${ATOMIC_TMP_PREFIX}${randomBytes(8).toString('hex')}`);
+  try {
+    await copyFile(sourcePath, tmpPath);
+    await rename(tmpPath, targetPath);
+  } catch (err) {
+    await rm(tmpPath, { force: true }).catch(() => {});
+    throw err;
+  }
+}
+
+async function writeFileAtomic(targetPath: string, content: string): Promise<void> {
+  const dir = dirname(targetPath);
+  const tmpPath = join(dir, `${ATOMIC_TMP_PREFIX}${randomBytes(8).toString('hex')}`);
+  try {
+    await writeFile(tmpPath, content, 'utf8');
+    await rename(tmpPath, targetPath);
+  } catch (err) {
+    await rm(tmpPath, { force: true }).catch(() => {});
+    throw err;
+  }
+}
+
+interface PerArtifactRecord {
+  files: string[];
+  findings: NormalizedFinding[];
+  dojoItems: DojoImportItem[];
+}
 
 export interface DojoImportItem {
   filePath: string;
@@ -220,89 +254,134 @@ async function resolveSafeArtifactCandidates(
   return Array.from(matchedFiles);
 }
 
+export class ScanArtifactCollector {
+  private readonly recordsByTarget = new Map<string, PerArtifactRecord>();
+
+  async extract(
+    workspaceDir: string,
+    artifactPaths: string[],
+    destDir: string,
+  ): Promise<ExtractedArtifactsResult> {
+    await mkdir(destDir, { recursive: true });
+
+    const workspaceRealPath = await realpath(workspaceDir);
+    const destRealPath = await realpath(destDir);
+
+    const safeSources = await resolveSafeArtifactCandidates(
+      workspaceRealPath,
+      artifactPaths,
+    );
+
+    const files: string[] = [];
+    const findings: NormalizedFinding[] = [];
+    const dojoItems: DojoImportItem[] = [];
+
+    for (const sourceRealPath of safeSources) {
+      if (!isWithinRoot(workspaceRealPath, sourceRealPath)) {
+        continue;
+      }
+
+      const relPath = relative(workspaceRealPath, sourceRealPath);
+      if (!relPath || relPath.startsWith('..') || isAbsolute(relPath)) {
+        continue;
+      }
+
+      const targetPath = resolve(destRealPath, relPath);
+      if (!isWithinRoot(destRealPath, targetPath)) {
+        continue;
+      }
+
+      await mkdir(dirname(targetPath), { recursive: true });
+      await copyFileAtomic(sourceRealPath, targetPath);
+
+      const entryFiles: string[] = [targetPath];
+      const entryFindings: NormalizedFinding[] = [];
+      const entryDojoItems: DojoImportItem[] = [];
+
+      const fileStat = await lstat(targetPath).catch(() => null);
+      if (fileStat && fileStat.size <= MAX_REPORT_PARSE_BYTES) {
+        try {
+          const rawContent = await readFile(targetPath, 'utf8');
+          const parsed = parseReportAuto(rawContent, basename(targetPath));
+          if (parsed) {
+            entryFindings.push(...parsed.findings);
+            if (parsed.dojoGenericJson) {
+              // Source format has no fitting DefectDojo parser: upload a generated Generic Findings
+              // file (kept next to the original artifact) instead of the raw report.
+              const genericTarget = resolve(
+                dirname(targetPath),
+                `${basename(targetPath, extname(targetPath))}.dojo-generic.json`,
+              );
+              if (isWithinRoot(destRealPath, genericTarget)) {
+                await writeFileAtomic(genericTarget, parsed.dojoGenericJson);
+                entryFiles.push(genericTarget);
+                entryDojoItems.push({
+                  filePath: genericTarget,
+                  relativePath: relative(destRealPath, genericTarget).split(sep).join('/'),
+                  scanType: parsed.defectDojoScanType,
+                  tool: parsed.tool,
+                });
+              }
+            } else if (parsed.defectDojoScanType) {
+              entryDojoItems.push({
+                filePath: targetPath,
+                relativePath: relPath.split(sep).join('/'),
+                scanType: parsed.defectDojoScanType,
+                tool: parsed.tool,
+              });
+            }
+          }
+        } catch {
+          // Non-UTF8 or non-report artifact; keep copied file but skip parsing
+        }
+      }
+
+      this.recordsByTarget.set(targetPath, {
+        files: entryFiles,
+        findings: entryFindings,
+        dojoItems: entryDojoItems,
+      });
+
+      files.push(...entryFiles);
+      findings.push(...entryFindings);
+      dojoItems.push(...entryDojoItems);
+    }
+
+    return {
+      files,
+      findings,
+      counts: computeSeverityCounts(findings),
+      dojoItems,
+    };
+  }
+
+  getSummary(): ExtractedArtifactsResult {
+    const fileSet = new Set<string>();
+    const findings: NormalizedFinding[] = [];
+    const dojoItems: DojoImportItem[] = [];
+
+    for (const record of this.recordsByTarget.values()) {
+      for (const file of record.files) {
+        fileSet.add(file);
+      }
+      findings.push(...record.findings);
+      dojoItems.push(...record.dojoItems);
+    }
+
+    return {
+      files: Array.from(fileSet),
+      findings,
+      counts: computeSeverityCounts(findings),
+      dojoItems,
+    };
+  }
+}
+
 export async function extractSafeArtifacts(
   workspaceDir: string,
   artifactPaths: string[],
   destDir: string,
 ): Promise<ExtractedArtifactsResult> {
-  await mkdir(destDir, { recursive: true });
-
-  const workspaceRealPath = await realpath(workspaceDir);
-  const destRealPath = await realpath(destDir);
-
-  const safeSources = await resolveSafeArtifactCandidates(
-    workspaceRealPath,
-    artifactPaths,
-  );
-
-  const files: string[] = [];
-  const findings: NormalizedFinding[] = [];
-  const dojoItems: DojoImportItem[] = [];
-
-  for (const sourceRealPath of safeSources) {
-    if (!isWithinRoot(workspaceRealPath, sourceRealPath)) {
-      continue;
-    }
-
-    const relPath = relative(workspaceRealPath, sourceRealPath);
-    if (!relPath || relPath.startsWith('..') || isAbsolute(relPath)) {
-      continue;
-    }
-
-    const targetPath = resolve(destRealPath, relPath);
-    if (!isWithinRoot(destRealPath, targetPath)) {
-      continue;
-    }
-
-    await mkdir(dirname(targetPath), { recursive: true });
-    await copyFile(sourceRealPath, targetPath);
-    files.push(targetPath);
-
-    const fileStat = await lstat(targetPath).catch(() => null);
-    if (!fileStat || fileStat.size > MAX_REPORT_PARSE_BYTES) {
-      continue;
-    }
-
-    try {
-      const rawContent = await readFile(targetPath, 'utf8');
-      const parsed = parseReportAuto(rawContent, basename(targetPath));
-      if (parsed) {
-        findings.push(...parsed.findings);
-        if (parsed.dojoGenericJson) {
-          // Source format has no fitting DefectDojo parser: upload a generated Generic Findings
-          // file (kept next to the original artifact) instead of the raw report.
-          const genericTarget = resolve(
-            dirname(targetPath),
-            `${basename(targetPath, extname(targetPath))}.dojo-generic.json`,
-          );
-          if (isWithinRoot(destRealPath, genericTarget)) {
-            await writeFile(genericTarget, parsed.dojoGenericJson, 'utf8');
-            files.push(genericTarget);
-            dojoItems.push({
-              filePath: genericTarget,
-              relativePath: relative(destRealPath, genericTarget).split(sep).join('/'),
-              scanType: parsed.defectDojoScanType,
-              tool: parsed.tool,
-            });
-          }
-        } else if (parsed.defectDojoScanType) {
-          dojoItems.push({
-            filePath: targetPath,
-            relativePath: relPath.split(sep).join('/'),
-            scanType: parsed.defectDojoScanType,
-            tool: parsed.tool,
-          });
-        }
-      }
-    } catch {
-      // Non-UTF8 or non-report artifact; keep copied file but skip parsing
-    }
-  }
-
-  return {
-    files,
-    findings,
-    counts: computeSeverityCounts(findings),
-    dojoItems,
-  };
+  const collector = new ScanArtifactCollector();
+  return collector.extract(workspaceDir, artifactPaths, destDir);
 }

@@ -151,35 +151,50 @@ export default function ScanDetailPage() {
     return () => clearInterval(timer);
   }, [scan, fetchScan]);
 
-  // Load artifact list once the scan is known and again whenever its status changes
-  // (artifacts are only extracted when the pipeline finishes).
+  const fetchArtifacts = useCallback(
+    async (silent = false) => {
+      if (!scanId) return;
+      if (!silent) {
+        setArtifactsLoading(true);
+      }
+      try {
+        const res = await api.listScanArtifacts(scanId);
+        setArtifacts(res.artifacts);
+        setArtifactsError(null);
+      } catch (err) {
+        setArtifactsError(err instanceof Error ? err.message : 'Failed to load artifacts');
+      } finally {
+        if (!silent) {
+          setArtifactsLoading(false);
+        }
+      }
+    },
+    [scanId],
+  );
+
+  const fetchArtifactsRef = useRef(fetchArtifacts);
+  fetchArtifactsRef.current = fetchArtifacts;
+
+  // Count jobs that have finished so we refresh artifacts incrementally during a running scan
+  const settledJobsCount = useMemo(
+    () => jobs.filter((j) => j.status !== 'pending' && j.status !== 'running').length,
+    [jobs],
+  );
+
+  // Load artifact list once the scan is known and refresh as each job settles or scan status changes
   const scanStatus = scan?.status;
   useEffect(() => {
     if (!scanId || !scanStatus) return;
-    let cancelled = false;
-    setArtifactsLoading(true);
-    api
-      .listScanArtifacts(scanId)
-      .then((res) => {
-        if (!cancelled) {
-          setArtifacts(res.artifacts);
-          setArtifactsError(null);
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setArtifactsError(err instanceof Error ? err.message : 'Failed to load artifacts');
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setArtifactsLoading(false);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [scanId, scanStatus]);
+    void fetchArtifacts(artifacts.length > 0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scanId, scanStatus, settledJobsCount, fetchArtifacts]);
+
+  // Also refresh when switching to the Artifacts tab while a scan is still running
+  useEffect(() => {
+    if (activeTab === 'artifacts' && scanStatus === 'running') {
+      void fetchArtifacts(true);
+    }
+  }, [activeTab, scanStatus, fetchArtifacts]);
 
   // Release the preview object URL when the preview closes or is replaced
   useEffect(() => {
@@ -215,11 +230,25 @@ export default function ScanDetailPage() {
       onMessage: (raw) => {
         try {
           const parsed = JSON.parse(raw) as {
+            type?: string;
+            status?: string;
             line?: string;
             message?: string;
             jobName?: string;
             timestamp?: string;
           };
+          if (parsed.type === 'artifacts_updated') {
+            void fetchArtifactsRef.current(true);
+            return;
+          }
+          if (
+            parsed.type === 'job_status' &&
+            parsed.status &&
+            parsed.status !== 'pending' &&
+            parsed.status !== 'running'
+          ) {
+            void fetchArtifactsRef.current(true);
+          }
           const prefix = parsed.jobName ? `[${parsed.jobName}] ` : '';
           const text = parsed.line ?? parsed.message ?? raw;
           setLogLines((prev) => [...prev, `${prefix}${text}`]);
@@ -794,8 +823,18 @@ export default function ScanDetailPage() {
                 <div className="p-8 text-center text-sm text-slate-400">Loading artifacts...</div>
               ) : artifacts.length === 0 ? (
                 <div className="p-8 text-center text-sm text-slate-400">
-                  ยังไม่มีไฟล์ artifacts สำหรับการสแกนนี้ (ต้องประกาศ <code className="font-mono">artifacts: paths:</code> ใน
-                  <code className="font-mono"> .gitlab-ci.yml</code> และสแกนจบแล้ว)
+                  {scanStatus === 'running' || scanStatus === 'queued' ? (
+                    <>
+                      กำลังสแกน — ไฟล์ artifacts จะทยอยปรากฏทันทีเมื่อแต่ละ Job ที่ประกาศ{' '}
+                      <code className="font-mono">artifacts: paths:</code> ทำงานเสร็จ
+                    </>
+                  ) : (
+                    <>
+                      ยังไม่มีไฟล์ artifacts สำหรับการสแกนนี้ (ต้องประกาศ{' '}
+                      <code className="font-mono">artifacts: paths:</code> ใน{' '}
+                      <code className="font-mono">.gitlab-ci.yml</code>)
+                    </>
+                  )}
                 </div>
               ) : (
                 <div className="overflow-x-auto">

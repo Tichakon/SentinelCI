@@ -14,6 +14,7 @@ const MAX_LIST_DEPTH = 10;
 const SCAN_ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
 const EXCLUDED_TOP_DIR = 'logs';
 const EXCLUDED_TOP_FILE = 'dojo-manifest.json';
+const EXCLUDED_TMP_PREFIX = '.sentinelci-tmp-';
 
 const PREVIEW_CSP = [
   'sandbox',
@@ -79,7 +80,10 @@ function isExcludedRelativePath(segments: string[]): boolean {
   if (first === EXCLUDED_TOP_DIR) {
     return true;
   }
-  return segments.length === 1 && first === EXCLUDED_TOP_FILE;
+  if (segments.length === 1 && first === EXCLUDED_TOP_FILE) {
+    return true;
+  }
+  return segments.some((segment) => segment.toLowerCase().startsWith(EXCLUDED_TMP_PREFIX));
 }
 
 /**

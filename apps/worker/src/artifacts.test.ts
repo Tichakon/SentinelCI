@@ -1,8 +1,8 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { extractSafeArtifacts } from './artifacts.js';
+import { extractSafeArtifacts, ScanArtifactCollector } from './artifacts.js';
 
 const SONAR_REPORT = {
   projectKey: 'my-app',
@@ -88,5 +88,80 @@ describe('extractSafeArtifacts — SonarQube to DefectDojo Generic Findings', ()
     const result = await extractSafeArtifacts(workspace, ['sonarqube-issues.json'], dest);
 
     expect(result.dojoItems).toEqual([]);
+  });
+});
+
+describe('ScanArtifactCollector — incremental per-job extraction', () => {
+  let root: string;
+  let workspace: string;
+  let dest: string;
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), 'artifacts-collector-test-'));
+    workspace = join(root, 'workspace');
+    dest = join(root, 'artifacts');
+    await mkdir(workspace, { recursive: true });
+  });
+
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it('extracts files immediately per job and merges summary across jobs without leaving temp files', async () => {
+    const collector = new ScanArtifactCollector();
+
+    // Job 1 finishes and produces an HTML report
+    await writeFile(join(workspace, 'gitleaks.html'), '<h1>clean</h1>', 'utf8');
+    const job1 = await collector.extract(workspace, ['gitleaks.html'], dest);
+    expect(job1.files).toEqual([join(dest, 'gitleaks.html')]);
+    expect(await readFile(join(dest, 'gitleaks.html'), 'utf8')).toBe('<h1>clean</h1>');
+
+    // Job 2 finishes later and produces a SonarQube report
+    await writeFile(join(workspace, 'sonarqube-issues.json'), JSON.stringify(SONAR_REPORT), 'utf8');
+    const job2 = await collector.extract(workspace, ['sonarqube-issues.json'], dest);
+    expect(job2.dojoItems).toHaveLength(1);
+
+    const summary = collector.getSummary();
+    expect(summary.files).toContain(join(dest, 'gitleaks.html'));
+    expect(summary.files).toContain(join(dest, 'sonarqube-issues.json'));
+    expect(summary.files).toContain(join(dest, 'sonarqube-issues.dojo-generic.json'));
+    expect(summary.findings).toHaveLength(1);
+    expect(summary.counts.critical).toBe(1);
+    expect(summary.dojoItems).toHaveLength(1);
+
+    const entries = await readdir(dest);
+    expect(entries.some((name) => name.startsWith('.sentinelci-tmp-'))).toBe(false);
+  });
+
+  it('deduplicates findings and dojoItems when a later job re-extracts or overwrites the same path', async () => {
+    const collector = new ScanArtifactCollector();
+
+    await writeFile(join(workspace, 'sonarqube-issues.json'), JSON.stringify(SONAR_REPORT), 'utf8');
+    await collector.extract(workspace, ['sonarqube-issues.json'], dest);
+
+    // Later job overwrites the same report with 2 issues (or re-matches via glob)
+    const updatedReport = {
+      projectKey: 'my-app',
+      issues: [
+        ...SONAR_REPORT.issues,
+        {
+          key: 'AY2',
+          rule: 'typescript:S2068',
+          severity: 'MAJOR',
+          component: 'my-app:src/auth.ts',
+          line: 10,
+          message: 'Hardcoded secret',
+          type: 'VULNERABILITY',
+        },
+      ],
+      hotspots: [],
+    };
+    await writeFile(join(workspace, 'sonarqube-issues.json'), JSON.stringify(updatedReport), 'utf8');
+    await collector.extract(workspace, ['*.json'], dest);
+
+    const summary = collector.getSummary();
+    expect(summary.findings).toHaveLength(2);
+    expect(summary.dojoItems).toHaveLength(1);
+    expect(summary.files.filter((f) => f === join(dest, 'sonarqube-issues.json'))).toHaveLength(1);
   });
 });

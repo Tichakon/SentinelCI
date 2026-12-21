@@ -55,6 +55,20 @@ afterEach(async () => {
 });
 
 describe('listScanArtifacts', () => {
+  it('hides in-flight atomic temp files written by the worker', async () => {
+    await writeArtifact('reports/.sentinelci-tmp-12345.json', '{"partial":');
+
+    const items = await listScanArtifacts(root, SCAN_ID);
+    expect(items.some((item) => item.name.startsWith('.sentinelci-tmp-'))).toBe(false);
+
+    const resolved = await resolveScanArtifactFile(
+      root,
+      SCAN_ID,
+      'reports/.sentinelci-tmp-12345.json',
+    );
+    expect(resolved).toEqual({ ok: false, status: 404, error: 'Artifact not found' });
+  });
+
   it('lists report files with metadata and skips logs and internal manifest', async () => {
     const items = await listScanArtifacts(root, SCAN_ID);
 
