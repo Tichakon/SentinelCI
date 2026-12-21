@@ -30,6 +30,16 @@ export interface ParsedReportSummary {
    * content instead of the original artifact file.
    */
   dojoGenericJson?: string;
+  /**
+   * Pre-built normalized JSON payload to upload to DefectDojo under the native `defectDojoScanType`
+   * instead of the raw artifact (e.g. Semgrep JSON Report with synthesized deterministic fingerprints
+   * when Semgrep ran without login and emitted `"requires login"`). Keeps the original artifact untouched.
+   */
+  dojoUploadJson?: string;
+  /**
+   * Suffix appended to the artifact basename when writing `dojoUploadJson` (defaults to `.dojo-normalized.json`).
+   */
+  dojoUploadSuffix?: string;
 }
 
 export function computeSeverityCounts(findings: NormalizedFinding[]): SeverityCounts {
