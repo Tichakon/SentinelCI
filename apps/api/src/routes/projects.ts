@@ -14,7 +14,7 @@ import {
 } from '@scanner/db';
 import { authenticate } from './auth.js';
 import { validateGitUrl } from '../services/git-sync.js';
-import { ensureProjectForRepo, findProjectByRepoUrl } from '../services/project-resolver.js';
+import { findProjectByRepoUrl } from '../services/project-resolver.js';
 import { selectLatestCompletedScanPerProject } from '../services/dashboard-summary.js';
 import { ALLOWED_GROUP_COLORS } from './project-groups.js';
 import { parseIgnorePaths } from '../services/ignore-paths.js';
@@ -63,35 +63,6 @@ const bulkImportSchema = z.object({
   newGroupColor: z.enum(ALLOWED_GROUP_COLORS).optional().default('cyan'),
 });
 
-/**
- * Group any existing unlinked scans for a user into Projects by repository URL.
- */
-async function backfillUserScansToProjects(db: Database, userId: string): Promise<void> {
-  const unlinkedScans = await db
-    .select({
-      id: scans.id,
-      repoUrl: scans.repoUrl,
-      branch: scans.branch,
-      credentialId: scans.credentialId,
-    })
-    .from(scans)
-    .where(and(eq(scans.createdBy, userId), isNull(scans.projectId)))
-    .orderBy(desc(scans.createdAt));
-
-  for (const scan of unlinkedScans) {
-    try {
-      const project = await ensureProjectForRepo(db, userId, {
-        repoUrl: scan.repoUrl,
-        branch: scan.branch,
-        credentialId: scan.credentialId ?? null,
-      });
-      await db.update(scans).set({ projectId: project.id }).where(eq(scans.id, scan.id));
-    } catch {
-      // Skip malformed historical URLs; they stay unlinked.
-    }
-  }
-}
-
 export async function registerProjectRoutes(
   app: FastifyInstance,
   db: Database,
@@ -100,8 +71,6 @@ export async function registerProjectRoutes(
     '/api/projects',
     { preHandler: authenticate },
     async (request, reply) => {
-      await backfillUserScansToProjects(db, request.user.id);
-
       const query = request.query as { groupId?: string };
 
       const [userProjects, userScans, allTemplates, allCredentials, userGroups] =
