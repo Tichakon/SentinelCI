@@ -15,6 +15,7 @@ import {
   type ScanRecord,
 } from '@/lib/api';
 import { EolStatusCard } from '@/components/EolStatusCard';
+import { formatLogEvent } from '@/lib/log-stream-format';
 
 type ActiveTab = 'logs' | 'artifacts' | 'report';
 
@@ -240,10 +241,6 @@ export default function ScanDetailPage() {
           const parsed = JSON.parse(raw) as {
             type?: string;
             status?: string;
-            line?: string;
-            message?: string;
-            jobName?: string;
-            timestamp?: string;
           };
           if (parsed.type === 'artifacts_updated') {
             void fetchArtifactsRef.current(true);
@@ -257,11 +254,12 @@ export default function ScanDetailPage() {
           ) {
             void fetchArtifactsRef.current(true);
           }
-          const prefix = parsed.jobName ? `[${parsed.jobName}] ` : '';
-          const text = parsed.line ?? parsed.message ?? raw;
-          setLogLines((prev) => [...prev, `${prefix}${text}`]);
         } catch {
-          setLogLines((prev) => [...prev, raw]);
+          // Non-JSON payload; handled by formatLogEvent below.
+        }
+        const formattedLines = formatLogEvent(raw);
+        if (formattedLines.length > 0) {
+          setLogLines((prev) => [...prev, ...formattedLines]);
         }
       },
     });
