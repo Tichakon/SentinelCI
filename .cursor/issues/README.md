@@ -18,7 +18,7 @@
 | [018](./018-semgrep-fingerprint-normalize-for-defectdojo.md) | ผล Semgrep ใน DefectDojo ผิด (Active 1 / Mitigated 280) เพราะ fingerprint เป็น `requires login` ซ้ำทุกข้อ — ปรับค่าฝั่ง worker ก่อนส่ง | S | เปิด |
 | [019](./019-defectdojo-test-button-false-negative.md) | ปุ่มทดสอบ DefectDojo แจ้ง 403 กับบัญชีที่ไม่ใช่ admin ทั้งที่ token ใช้ได้ — เปลี่ยน endpoint เป็น `/api/v2/product_types/` | S | เปิด |
 | [020](./020-live-log-shows-raw-json-events.md) | Live Log บนหน้า `/scans/[id]` แสดงเป็น JSON ดิบ (`{"type":"log",...}`) เพราะอ่านฟิลด์ผิด (`line`/`message` แทน `chunk`) — แก้ตัวแปลง event + เทสต์ | S | เปิด |
-| [023](./023-git-import-repo-search-and-large-list.md) | หน้าต่าง Import Repo จาก Git Provider ไม่มีช่องกรองที่ใช้ได้จริงเมื่อมี repo หลายร้อยรายการ (ต้องเลื่อน/กดโหลดเพิ่มเอง) + บั๊ก GitHub ค้นเฉพาะหน้าแรก 50 รายการ — เสนอ 3 แนวทาง (แนะนำ A: ดึงทั้งชุด + กรองทันที) | M | เปิด — รอผู้ใช้เลือกแนวทาง |
+| [023](./023-git-import-repo-search-and-large-list.md) | หน้าต่าง Import Repo จาก Git Provider ไม่มีช่องกรองที่ใช้ได้จริงเมื่อมี repo หลายร้อยรายการ (ต้องเลื่อน/กดโหลดเพิ่มเอง) + บั๊ก GitHub ค้นเฉพาะหน้าแรก 50 รายการ — เสนอ 3 แนวทาง (เลือก A: ดึงทั้งชุด + กรองทันที) | M | เปิด — เลือกแนวทาง A แล้ว รอเริ่มใน session ที่ `@` issue (ต้องทำ Mockup ก่อน) |
 
 ## จอดไว้ (Parked)
 | ข้อ | หัวข้อ | เหตุผล |
