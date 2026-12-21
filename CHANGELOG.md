@@ -1,0 +1,51 @@
+# Changelog
+
+All notable changes to **SentinelCI** will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [1.0.0] - 2026-12-22
+
+First stable release of **SentinelCI** — a standalone `.gitlab-ci.yml` security scanning platform running isolated Docker job containers with live logs, read-only report summaries, and DefectDojo / SonarQube integrations.
+
+### Added
+- **Core Platform & Pipeline Engine**
+  - Monorepo with Next.js 15 web app (`apps/web`), Fastify 5 API (`apps/api`), BullMQ worker (`apps/worker`), PostgreSQL + Drizzle ORM (`packages/db`), GitLab CI parser/resolver/policy validator (`packages/pipeline-core`), and read-only report parsers (`packages/report-summary`).
+  - Support for `.gitlab-ci.yml` `include: local`, `extends`, stages, variables, Monaco YAML editor, and Starter / Git-synced Templates Manager (`/templates`) with search, filter, duplicate/fork, and delete lifecycle.
+  - Built-in Thai User Guide rendered live at `/guide` (`apps/web/content/USER_GUIDE.md`) and Deployment Guide (`docs/DEPLOYMENT.md`).
+- **Hardened Sandbox & Egress Control**
+  - Isolated Docker job execution via `tecnativa/docker-socket-proxy` (`Privileged: false`, `CapDrop: ALL`, `no-new-privileges`, `ReadonlyRootfs: true`).
+  - Dynamic Squid Egress Allowlist synchronization from `/settings` to `egress-proxy` with atomic reload (`squid -k parse && squid -k reconfigure`) and optional `EGRESS_INTERNAL_HOSTS`.
+- **Projects, Groups & Git Integration**
+  - Automatic project grouping by Git URL (`/projects`, `/projects/[id]`) with Project Groups, filter pills, and dashboard summaries based on each project's latest completed scan.
+  - Bulk repository import from GitHub, GitLab, and self-hosted Git providers (up to 2,000 repos with instant search and auto-grouping by namespace).
+  - Clone `ignorePaths` support via Git sparse-checkout for skipping problematic or oversized paths.
+- **Credentials Vault**
+  - AES-256-GCM encrypted credential storage supporting Git PAT, Git SSH keys, DefectDojo tokens, and scanner secrets, with dynamic form modal, rotation, connection testing, usage checks, and expiration metadata.
+- **Live Logs, Artifacts, Report Summary & EOL/EOS**
+  - Real-time SSE job log streaming with automatic secret masking (`[MASKED]`).
+  - Incremental per-job artifact extraction (`artifacts_updated` SSE event), artifact downloads, and sandboxed `.html` report preview.
+  - Read-only parsers for SARIF 2.1.0, Semgrep JSON, Trivy JSON (vulnerabilities, misconfigurations, secrets), Gitleaks JSON, and SonarQube issues.
+  - Offline **EOL / EOS detection** for 26 runtimes, Docker base images, and frameworks using `endoflife.date` snapshots.
+- **DefectDojo & SonarQube Integrations**
+  - Automatic DefectDojo `/api/v2/import-scan/` sync (including SonarQube Generic Findings Import with deduplication) and local `dev-dojo` Compose profile.
+  - Engagement Report export in **HTML**, **PDF**, and **CSV** (with pagination, XSS escaping, and CSV formula injection protection).
+  - Local `dev-sonar` SonarQube Community Edition Compose profile with automatic SonarQube link extraction.
+- **Operations & Disk Maintenance**
+  - Automatic orphan workspace cleanup (`WORKSPACE_ORPHAN_MAX_AGE_HOURS`) on worker startup and hourly intervals, plus optional artifact retention (`ARTIFACT_RETENTION_DAYS`) that preserves each project's latest completed scan.
+
+### Security
+- **Sandbox & Network Hardening:** Separated `scanner_jobs` (`internal: true`) network so job containers can only reach `egress-proxy` (and `sonarqube` when `dev-sonar` is enabled), never `docker-proxy`, PostgreSQL, Redis, or API.
+- **Symlink & Policy Protection:** Enforced `realpathSync` checks to block symlink traversal in `.gitlab-ci.yml` and `include: local`, and closed policy bypasses in global `pipeline.variables`, `image.entrypoint`, `imageAllowlist` wildcards, and `ignorePaths`.
+- **API Ownership & SSRF Protection:** Added per-user ownership enforcement across scans, artifacts, credentials, projects, and reports, admin-only template mutations, and comprehensive SSRF guards blocking loopback, link-local/IMDS, private/internal hosts, embedded URL credentials, and DNS rebinding.
+- **Secret Leak Prevention:** Fixed `docker-modem` container creation to pass `Env` in the request body instead of query strings so scan secrets never appear in `docker-proxy` logs.
+
+### Fixed
+- **Queue, Cancel & Template Sync Reliability:** Converted `template-sources/:id/sync` to transactional upsert preserving template UUIDs, implemented active scan cancellation via Redis + `AbortSignal`, added worker startup recovery for stale running scans, guarded against circular symlinks during artifact extraction, batched finding inserts, fixed SSE subscriber cleanup leaks, and fixed POSIX `sh` `set -e` handling with `after_script`.
+- **Report Parser Accuracy & Web UX:** Added Trivy `Secrets` parsing with secret redaction, skipped `PASS` misconfigurations, handled clean Trivy reports, hardened EOL prototype/version parsing and SARIF type checks, cleared dangling DefectDojo credential references on delete, installed `openssh-client` in `api`/`worker` images for `git_ssh`, and fixed modal/branch/SSE edge cases in the web UI.
+
+[Unreleased]: https://github.com/Tichakon/SentinelCI/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/Tichakon/SentinelCI/releases/tag/v1.0.0
