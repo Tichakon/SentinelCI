@@ -46,6 +46,9 @@ echo "[egress-proxy] Loaded initial allowlist (sha256=${last_hash})"
 # exit with "Squid is already running". No Squid runs yet at this point, so remove it.
 rm -f /run/squid.pid
 
+# Clean up stale PID file left behind after an unclean container restart
+rm -f /run/squid.pid
+
 # Run Squid as a child process (PID > 1) so `squid -k reconfigure` accepts its PID file
 squid -NYCd 1 &
 SQUID_PID=$!
