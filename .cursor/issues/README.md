@@ -18,7 +18,6 @@
 | [018](./018-semgrep-fingerprint-normalize-for-defectdojo.md) | ผล Semgrep ใน DefectDojo ผิด (Active 1 / Mitigated 280) เพราะ fingerprint เป็น `requires login` ซ้ำทุกข้อ — ปรับค่าฝั่ง worker ก่อนส่ง | S | เปิด |
 | [019](./019-defectdojo-test-button-false-negative.md) | ปุ่มทดสอบ DefectDojo แจ้ง 403 กับบัญชีที่ไม่ใช่ admin ทั้งที่ token ใช้ได้ — เปลี่ยน endpoint เป็น `/api/v2/product_types/` | S | เปิด |
 | [020](./020-live-log-shows-raw-json-events.md) | Live Log บนหน้า `/scans/[id]` แสดงเป็น JSON ดิบ (`{"type":"log",...}`) เพราะอ่านฟิลด์ผิด (`line`/`message` แทน `chunk`) — แก้ตัวแปลง event + เทสต์ | S | เปิด |
-| [021](./021-incremental-artifacts-per-job.md) | แสดง Artifacts ทันทีเมื่อแต่ละ Job เสร็จ (Incremental Artifacts) ไม่ต้องรอทั้ง pipeline จบ | S | เปิด |
 
 ## จอดไว้ (Parked)
 | ข้อ | หัวข้อ | เหตุผล |
@@ -28,6 +27,7 @@
 ## เสร็จแล้ว (Done)
 | ข้อ | หัวข้อ | หมายเหตุ |
 |---|---|---|
+| [021](./done/021-incremental-artifacts-per-job.md) | แสดง Artifacts ทันทีเมื่อแต่ละ Job เสร็จ (Incremental Artifacts) ไม่ต้องรอทั้ง pipeline จบ | เพิ่ม `ScanArtifactCollector` + atomic copy/write (`.sentinelci-tmp-*`) ใน `apps/worker/src/artifacts.ts` (dedupe findings/dojoItems ข้าม job + 2 tests), Worker สกัด artifact ทันทีหลังแต่ละ job จบพร้อมส่ง SSE `artifacts_updated`, API ซ่อนไฟล์ `.sentinelci-tmp-*` (+ 1 test), หน้า `/scans/[id]` รีเฟรชรายการ artifacts อัตโนมัติระหว่างสแกนเมื่อรับ SSE/job จบ/สลับแท็บ, อัปเดตคู่มือ `/guide` |
 | [011](./done/011-eol-eos-detection.md) | ตรวจ EOL / EOS ของ Runtime, Base Image และ Framework ที่โปรเจกต์ใช้ แล้วแสดงผลบนหน้าผลสแกน | เพิ่ม offline snapshot จาก `endoflife.date` 26 เทคโนโลยี (`scripts/update-eol-snapshot.mjs`, `packages/report-summary/src/eol*.ts` + 6 unit tests), คอลัมน์ `scans.eol_report_json`, Worker scan แบบ read-only (`apps/worker/src/eol-scan.ts`), การ์ด **EOL / EOS Status** พร้อมลิงก์ `endoflife.date` บนหน้า `/scans/[id]`, อัปเดตคู่มือ `/guide` |
 | [015](./done/015-clone-ignore-paths.md) | กำหนด "Ignore paths" ตอน clone (sparse-checkout) เพื่อข้ามไฟล์/โฟลเดอร์ที่ checkout ไม่ได้ เช่น ชื่อไฟล์ยาวเกิน 255 ไบต์ | เพิ่ม `normalizeIgnorePaths`/`buildSparseCheckoutContent` ใน pipeline-core (13 tests), `safeGitClone` รับ `ignorePaths` + `checkoutWithIgnorePaths` + hint เมื่อ `Filename too long` (6 tests กับ git จริง), คอลัมน์ nullable `projects.ignore_paths` และ `scans.ignore_paths`, API `/api/scans` และ `/api/projects`, ช่อง textarea ใน `/scans/new` และฟอร์มโปรเจกต์, อัปเดตคู่มือ `/guide`; ข้อจำกัด: Gitleaks อ่านจาก git objects อาจยังเห็น path ที่ข้าม; ยังไม่ได้ตรวจ UI ที่ ~375px ด้วย browser |
 | [009](./done/009-project-groups-and-git-repo-import.md) | Project Groups และนำเข้า Repository จาก Git Provider ด้วย Personal Access Token | เพิ่มตาราง `project_groups` + `projects.group_id`, API CRUD `/api/project-groups`, `POST /api/git/provider-repos` (GitHub/GitLab/Self-Hosted + SSRF guard + 7 unit tests), `POST /api/projects/bulk-import` (รองรับ Auto-group ตาม Namespace), UI `/projects` แบบ Filter Pills + Group Manager + Import Wizard (responsive 375px), อัปเดตคู่มือ `/guide` |

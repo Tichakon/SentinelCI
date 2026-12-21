@@ -31,7 +31,7 @@ import {
   type ParsedJob,
 } from '@scanner/pipeline-core';
 import {
-  extractSafeArtifacts,
+  ScanArtifactCollector,
   type DojoImportItem,
 } from './artifacts.js';
 import { analyzeWorkspaceEol } from './eol-scan.js';
@@ -522,9 +522,10 @@ async function handleRunScan(
 
     const scanArtifactsDir = join(config.artifactsDir, scanId);
     const logsDir = join(scanArtifactsDir, 'logs');
+    const reportsDir = join(scanArtifactsDir, 'reports');
     await mkdir(logsDir, { recursive: true });
 
-    const allArtifactPaths: string[] = [];
+    const artifactCollector = new ScanArtifactCollector();
     let pipelineFailed = false;
     let firstFailureMessage: string | undefined;
     let sonarqubeUrl: string | undefined;
@@ -643,7 +644,18 @@ async function handleRunScan(
       });
 
       if (parsedJob.artifactsPaths.length > 0) {
-        allArtifactPaths.push(...parsedJob.artifactsPaths);
+        const jobExtracted = await artifactCollector.extract(
+          workspaceDir,
+          parsedJob.artifactsPaths,
+          reportsDir,
+        );
+        if (jobExtracted.files.length > 0) {
+          await publishEvent(redisPub, scanId, {
+            type: 'artifacts_updated',
+            jobName: parsedJob.name,
+            count: jobExtracted.files.length,
+          });
+        }
       }
 
       if (!jobSucceeded && !parsedJob.allowFailure) {
@@ -655,11 +667,7 @@ async function handleRunScan(
       }
     }
 
-    const extracted = await extractSafeArtifacts(
-      workspaceDir,
-      allArtifactPaths,
-      join(scanArtifactsDir, 'reports'),
-    );
+    const extracted = artifactCollector.getSummary();
 
     await db.delete(scanFindings).where(eq(scanFindings.scanId, scanId));
     if (extracted.findings.length > 0) {
