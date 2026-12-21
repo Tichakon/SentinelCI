@@ -12,9 +12,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { registerProjectRoutes } from './projects.js';
 
 const USER_ID = '00000000-0000-4000-8000-000000000001';
+const OTHER_USER_ID = '00000000-0000-4000-8000-000000000002';
 const PROJECT_ID = '11111111-2222-4333-8444-555555555501';
 const MISSING_PROJECT_ID = '11111111-2222-4333-8444-555555555599';
 const SCAN_ID = '22222222-2222-4333-8444-555555555501';
+const OTHER_CRED_ID = '33333333-2222-4333-8444-555555555501';
 
 interface ProjectRow {
   id: string;
@@ -46,7 +48,7 @@ interface FakeStore {
   projects: ProjectRow[];
   scans: ScanRow[];
   templates: Array<{ id: string; name: string }>;
-  credentials: Array<{ id: string; name: string }>;
+  credentials: Array<{ id: string; name: string; createdBy: string | null }>;
   projectGroups: Array<{ id: string; name: string; color: string | null }>;
 }
 
@@ -159,7 +161,12 @@ async function buildApp(store: FakeStore) {
     email: 'tester@example.com',
     role: 'admin',
   });
-  return { app, token, insertSpy: fake.insertSpy, updateSpy: fake.updateSpy };
+  const memberToken = app.jwt.sign({
+    id: USER_ID,
+    email: 'member@example.com',
+    role: 'member',
+  });
+  return { app, token, memberToken, insertSpy: fake.insertSpy, updateSpy: fake.updateSpy };
 }
 
 function makeStoreWithProjectAndScan(): FakeStore {
@@ -262,6 +269,71 @@ describe('project routes', () => {
         headers: { authorization: `Bearer ${token}` },
       });
       expect(res.statusCode).toBe(400);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('blocks member from attaching another user credential on create, update, or bulk-import', async () => {
+    const store = makeStoreWithProjectAndScan();
+    store.projects = [];
+    store.credentials = [
+      { id: OTHER_CRED_ID, name: 'Secret Admin PAT', createdBy: OTHER_USER_ID },
+    ];
+    const { app, memberToken } = await buildApp(store);
+    try {
+      const createRes = await app.inject({
+        method: 'POST',
+        url: '/api/projects',
+        headers: { authorization: `Bearer ${memberToken}` },
+        payload: {
+          repoUrl: 'https://github.com/acme/new-app.git',
+          defaultCredentialId: OTHER_CRED_ID,
+        },
+      });
+      expect([403, 404]).toContain(createRes.statusCode);
+
+      const bulkRes = await app.inject({
+        method: 'POST',
+        url: '/api/projects/bulk-import',
+        headers: { authorization: `Bearer ${memberToken}` },
+        payload: {
+          repos: [{ repoUrl: 'https://github.com/acme/new-app.git' }],
+          credentialId: OTHER_CRED_ID,
+        },
+      });
+      expect([403, 404]).toContain(bulkRes.statusCode);
+
+      const embeddedRes = await app.inject({
+        method: 'POST',
+        url: '/api/projects',
+        headers: { authorization: `Bearer ${memberToken}` },
+        payload: {
+          repoUrl: 'https://user:secret@github.com/acme/new-app.git',
+        },
+      });
+      expect(embeddedRes.statusCode).toBe(400);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('blocks member from attaching another user credential on PATCH /api/projects/:id', async () => {
+    const store = makeStoreWithProjectAndScan();
+    store.credentials = [
+      { id: OTHER_CRED_ID, name: 'Secret Admin PAT', createdBy: OTHER_USER_ID },
+    ];
+    const { app, memberToken } = await buildApp(store);
+    try {
+      const patchRes = await app.inject({
+        method: 'PATCH',
+        url: `/api/projects/${PROJECT_ID}`,
+        headers: { authorization: `Bearer ${memberToken}` },
+        payload: {
+          defaultCredentialId: OTHER_CRED_ID,
+        },
+      });
+      expect([403, 404]).toContain(patchRes.statusCode);
     } finally {
       await app.close();
     }

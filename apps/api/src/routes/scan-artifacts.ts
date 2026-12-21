@@ -4,7 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { scans, type Database } from '@scanner/db';
-import { authenticate } from './auth.js';
+import { authenticate, canAccessOwnedResource } from './auth.js';
 import {
   buildArtifactResponseHeaders,
   isPreviewableArtifact,
@@ -39,11 +39,11 @@ export async function registerScanArtifactRoutes(
       }
 
       const [scan] = await db
-        .select({ id: scans.id })
+        .select({ id: scans.id, createdBy: scans.createdBy })
         .from(scans)
         .where(eq(scans.id, params.data.id))
         .limit(1);
-      if (!scan) {
+      if (!scan || !canAccessOwnedResource(scan.createdBy, request.user)) {
         return reply.code(404).send({ error: 'Scan not found' });
       }
 
@@ -67,11 +67,11 @@ export async function registerScanArtifactRoutes(
       }
 
       const [scan] = await db
-        .select({ id: scans.id })
+        .select({ id: scans.id, createdBy: scans.createdBy })
         .from(scans)
         .where(eq(scans.id, params.data.id))
         .limit(1);
-      if (!scan) {
+      if (!scan || !canAccessOwnedResource(scan.createdBy, request.user)) {
         return reply.code(404).send({ error: 'Scan not found' });
       }
 

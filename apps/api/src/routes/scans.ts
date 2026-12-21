@@ -12,7 +12,7 @@ import {
   scans,
   type Database,
 } from '@scanner/db';
-import { authenticate } from './auth.js';
+import { authenticate, canAccessOwnedResource, isAdmin } from './auth.js';
 import { validateGitUrl } from '../services/git-sync.js';
 import { ensureProjectForRepo } from '../services/project-resolver.js';
 import { parseIgnorePaths } from '../services/ignore-paths.js';
@@ -90,12 +90,12 @@ export async function registerScanRoutes(
 
       if (parsed.data.credentialId) {
         const [cred] = await db
-          .select({ id: credentials.id })
+          .select({ id: credentials.id, createdBy: credentials.createdBy })
           .from(credentials)
           .where(eq(credentials.id, parsed.data.credentialId))
           .limit(1);
-        if (!cred) {
-          return reply.code(400).send({ error: 'Selected credential not found' });
+        if (!cred || !canAccessOwnedResource(cred.createdBy, request.user)) {
+          return reply.code(404).send({ error: 'Selected credential not found' });
         }
       }
 
@@ -166,12 +166,17 @@ export async function registerScanRoutes(
   app.get(
     '/api/scans',
     { preHandler: authenticate },
-    async (_request, reply) => {
-      const rows = await db
-        .select()
-        .from(scans)
-        .orderBy(desc(scans.createdAt))
-        .limit(100);
+    async (request, reply) => {
+      const scanQuery = db.select().from(scans);
+      const rawRows = isAdmin(request.user)
+        ? await scanQuery.orderBy(desc(scans.createdAt)).limit(100)
+        : await scanQuery
+            .where(eq(scans.createdBy, request.user.id))
+            .orderBy(desc(scans.createdAt))
+            .limit(100);
+      const rows = rawRows.filter((row) =>
+        canAccessOwnedResource(row.createdBy, request.user),
+      );
       return reply.send({ scans: rows });
     },
   );
@@ -191,7 +196,7 @@ export async function registerScanRoutes(
         .where(eq(scans.id, params.data.id))
         .limit(1);
 
-      if (!scan) {
+      if (!scan || !canAccessOwnedResource(scan.createdBy, request.user)) {
         return reply.code(404).send({ error: 'Scan not found' });
       }
 
@@ -219,7 +224,7 @@ export async function registerScanRoutes(
         .where(eq(scans.id, params.data.id))
         .limit(1);
 
-      if (!scan) {
+      if (!scan || !canAccessOwnedResource(scan.createdBy, request.user)) {
         return reply.code(404).send({ error: 'Scan not found' });
       }
 
@@ -259,7 +264,7 @@ export async function registerScanRoutes(
         .where(eq(scans.id, params.data.id))
         .limit(1);
 
-      if (!scan) {
+      if (!scan || !canAccessOwnedResource(scan.createdBy, request.user)) {
         return reply.code(404).send({ error: 'Scan not found' });
       }
 
@@ -279,12 +284,12 @@ export async function registerScanRoutes(
       }
 
       const [scan] = await db
-        .select({ id: scans.id, status: scans.status })
+        .select({ id: scans.id, status: scans.status, createdBy: scans.createdBy })
         .from(scans)
         .where(eq(scans.id, params.data.id))
         .limit(1);
 
-      if (!scan) {
+      if (!scan || !canAccessOwnedResource(scan.createdBy, request.user)) {
         return reply.code(404).send({ error: 'Scan not found' });
       }
 
@@ -338,6 +343,16 @@ export async function registerScanRoutes(
       const params = jobLogParamSchema.safeParse(request.params);
       if (!params.success) {
         return reply.code(400).send({ error: 'Invalid scan ID or job name' });
+      }
+
+      const [scan] = await db
+        .select({ id: scans.id, createdBy: scans.createdBy })
+        .from(scans)
+        .where(eq(scans.id, params.data.id))
+        .limit(1);
+
+      if (!scan || !canAccessOwnedResource(scan.createdBy, request.user)) {
+        return reply.code(404).send({ error: 'Scan not found' });
       }
 
       const [job] = await db

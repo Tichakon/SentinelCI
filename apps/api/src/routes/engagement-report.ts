@@ -9,7 +9,7 @@ import {
   systemPolicies,
   type Database,
 } from '@scanner/db';
-import { authenticate } from './auth.js';
+import { authenticate, canAccessOwnedResource } from './auth.js';
 import {
   extractEngagementId,
   fetchDefectDojoEngagementData,
@@ -62,7 +62,7 @@ export async function registerEngagementReportRoutes(
         .where(eq(scans.id, params.data.id))
         .limit(1);
 
-      if (!scan) {
+      if (!scan || !canAccessOwnedResource(scan.createdBy, request.user)) {
         return reply.code(404).send({ error: 'Scan not found' });
       }
 

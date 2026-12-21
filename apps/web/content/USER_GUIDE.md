@@ -8,8 +8,8 @@
 
 1. เปิดเมนู **Settings** ด้านซ้าย
 2. **สมัครสมาชิก / เข้าสู่ระบบ** ด้วย Email และ Password ของคุณ
-   - ผู้ใช้คนแรกของระบบจะได้รับสิทธิ์ **Admin** อัตโนมัติ (สามารถจัดการ Policy, Allowlist และเชื่อมต่อ DefectDojo ได้)
-   - ผู้ใช้คนถัดไปจะเป็น **Member** (สามารถเพิ่ม Credential ของทีม, จัดการ Template และสั่งสแกนได้)
+   - ผู้ใช้คนแรกของระบบจะได้รับสิทธิ์ **Admin** อัตโนมัติ (จัดการ Security Policy, Egress/Image Allowlist, เชื่อมต่อ DefectDojo, สร้าง/แก้ไข/ลบ/Sync Template ส่วนกลาง และเข้าถึง Credential กับประวัติการสแกนทั้งหมดในระบบได้)
+   - ผู้ใช้คนถัดไปจะเป็น **Member** (จัดการ Credential, โปรเจกต์ และประวัติการสแกนของตนเองเท่านั้น — ไม่สามารถดู แก้ไข ลบ หรือนำ Credential / ผลสแกน / Logs / Artifacts / รายงานของผู้อื่นไปใช้งานได้ และใช้งานหน้า Template ได้แบบอ่านและตรวจสอบ YAML อย่างเดียว)
 3. **การตั้งค่า Egress Allowlist (สำหรับ Admin):**
    - ในส่วน **Security Policy & Execution Limits** → **Egress Allowlist** สามารถระบุโดเมนภายนอกที่อนุญาตให้ Job Container ออกไปเชื่อมต่อได้ (บรรทัดละ 1 โดเมน เช่น `.semgrep.dev`, `registry.npmjs.org`, `github.com`)
    - เมื่อกดบันทึก ระบบจะตรวจสอบรูปแบบโดเมน (ปฏิเสธ IP Address, CIDR, `localhost` และ Wildcard `*`) แล้วซิงก์ไปยัง `egress-proxy` (Squid) อัตโนมัติภายในประมาณ **3–5 วินาที** โดยไม่ต้อง restart container
@@ -26,13 +26,16 @@
    - **Git SSH (`git_ssh`):** วาง SSH Private Key แบบหลายบรรทัด หรือกด **อัปโหลดไฟล์ Key** (`.pem`, `id_ed25519` ฯลฯ) พร้อมระบุ `Passphrase` หากมี ระบบจะตรวจรูปแบบ PEM ให้อัตโนมัติ
    - **Scanner Secret (`scanner_secret`):** เลือกกรอกแบบ **Preset** (DefectDojo API Token, SonarQube Token) หรือ **ตาราง Key–Value** เพื่อฉีดเป็น Environment Variables เข้า Job Container
 3. สามารถเพิ่ม **หมายเหตุ (Description)** และ **วันหมดอายุ (Expires At)** เพื่อให้ระบบแสดงแถบเตือนเมื่อใกล้หมดอายุหรือหมดอายุแล้ว
-4. กด **ทดสอบ (Test)** พร้อมระบุ Repository URL หรือ API URL (ไม่บังคับ) เพื่อตรวจสอบรูปแบบหรือการเชื่อมต่อก่อนบันทึก
-5. **การแก้ไข / หมุนเวียน (Rotate) Secret:** กดปุ่ม **แก้ไข / Rotate** บนการ์ดเพื่อแก้ชื่อ/หมายเหตุ/วันหมดอายุ หรือติ๊ก **หมุนเวียนค่า Secret ใหม่** โดยไม่ทำให้การผูกใช้งานใน Template Source และ DefectDojo หลุด
-6. **การลบ:** ระบบจะแสดงจำนวนและรายชื่อจุดที่กำลังใช้งาน Credential นั้นอยู่ และให้ยืนยันก่อนลบเสมอ
+4. กด **ทดสอบ (Test)** พร้อมระบุ Repository URL หรือ API URL (ไม่บังคับ) เพื่อตรวจสอบรูปแบบหรือการเชื่อมต่อก่อนบันทึก (ระบบจะปฏิเสธ URL ที่ชี้ไปยัง `localhost`/loopback, Cloud Metadata `169.254.169.254`, IPv4-mapped IPv6, service ภายในระบบ เช่น `docker-proxy`/`postgres`/`redis` และไม่อนุญาตให้ทำ HTTP Redirect เพื่อป้องกัน SSRF)
+5. **สิทธิ์การเข้าถึง Credential:** ผู้ใช้ `Member` จะเห็น แก้ไข ทดสอบ ลบ และนำไปผูกกับโปรเจกต์/สแกน/Git Import ได้เฉพาะ Credential ที่ตนเองสร้างขึ้นเท่านั้น ส่วน `Admin` สามารถจัดการได้ทั้งหมด
+6. **การแก้ไข / หมุนเวียน (Rotate) Secret:** กดปุ่ม **แก้ไข / Rotate** บนการ์ดเพื่อแก้ชื่อ/หมายเหตุ/วันหมดอายุ หรือติ๊ก **หมุนเวียนค่า Secret ใหม่** โดยไม่ทำให้การผูกใช้งานใน Template Source และ DefectDojo หลุด
+7. **การลบ:** ระบบจะแสดงจำนวนและรายชื่อจุดที่กำลังใช้งาน Credential นั้นอยู่ และให้ยืนยันก่อนลบเสมอ
 
 ---
 
 ## 3. การจัดการ Template `.gitlab-ci.yml` (`/templates`)
+
+> **สิทธิ์การใช้งาน:** การเพิ่ม/แก้ไข/ลบ/Sync **Template Sources** และสร้าง/แก้ไข/ลบ **Template** ส่วนกลางจำกัดเฉพาะผู้ใช้สิทธิ์ **Admin** เท่านั้น ส่วนผู้ใช้ **Member** สามารถเปิดดูรายการ Template, ตรวจสอบ YAML (`Validate`) และนำไปใช้สั่งสแกนได้ตามปกติ (หากต้องการปรับเฉพาะรอบสแกน ให้ใช้ช่อง **YAML Override** ที่หน้า `/scans/new`)
 
 ### 3.1 ดึงและจัดการ Template จาก Git Repository (แนะนำสำหรับ Repo ที่แยก Folder ไว้แล้ว)
 1. ไปที่เมนู **Templates** แล้วกดปุ่ม **Git Sources** มุมขวาบนเพื่อเปิดแผงจัดการ Source (พับเก็บได้เพื่อให้พื้นที่ Editor กว้างขึ้น)
@@ -84,7 +87,7 @@
 1. กดปุ่ม **+ New Scan** หรือเลือกเมนู **New Scan**
 2. กรอกข้อมูลเป้าหมาย:
    - **โปรเจกต์ (ไม่บังคับ):** เลือกโปรเจกต์ที่มีอยู่เพื่อกรอก Repo, Branch, Credential และ Template ตามค่าเริ่มต้นของโปรเจกต์ให้อัตโนมัติ (แก้ไขค่าเหล่านั้นต่อได้ก่อนกดสแกน)
-   - **Git Repository URL:** วาง URL ของโปรเจกต์ที่ต้องการสแกน (รองรับ `https://` และ `ssh://` จาก GitHub, GitLab, Bitbucket หรือ Git ภายในองค์กร)
+   - **Git Repository URL:** วาง URL ของโปรเจกต์ที่ต้องการสแกน (รองรับ `https://` และ `ssh://` จาก GitHub, GitLab, Bitbucket หรือ Git ภายในองค์กร — **ห้ามฝัง `username:password@` หรือ Token ใน URL** เช่น `https://user:token@github.com/...` ให้บันทึกผ่าน Credentials Vault แทน; สำหรับ `ssh://` ระบุได้เฉพาะ username เช่น `ssh://git@host/org/repo.git` โดยห้ามใส่รหัสผ่านใน URL)
    - **Branch:** เมื่อกรอก Git Repository URL แล้ว ระบบจะดึงรายการ Branch ทั้งหมดจาก Repo มาให้เลือกในรายการแบบ Dropdown อัตโนมัติ (ถ้า Repo เป็น Private ให้เลือก Credential ก่อน) หากดึงรายการไม่ได้ ช่องจะกลายเป็นช่องพิมพ์ชื่อ Branch เอง (เช่น `main`, `develop`)
    - **Git Credential:** เลือก Credential ที่บันทึกไว้ (เว้นว่างได้สำหรับ Public Repo)
    - **Ignore paths (ไม่บังคับ):** รายการไฟล์/โฟลเดอร์ที่ **ไม่ต้องดึงลง workspace และไม่ถูกสแกน** (หนึ่งบรรทัดต่อหนึ่ง path) เช่น `IPS/Layouts/UserManual/` หรือ `*.min.js` ใช้เมื่อ Clone ล้มด้วยข้อความ `Filename too long` (Linux จำกัดชื่อไฟล์ไม่เกิน 255 ไบต์ ภาษาไทยนับ 3 ไบต์ต่ออักษร) หรืออยากข้ามไฟล์ที่ไม่ใช่โค้ดของทีม

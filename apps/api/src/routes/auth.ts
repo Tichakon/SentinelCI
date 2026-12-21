@@ -67,6 +67,20 @@ export async function requireAdmin(
   }
 }
 
+export function isAdmin(user: JwtUserPayload): boolean {
+  return user.role === 'admin';
+}
+
+export function canAccessOwnedResource(
+  ownerId: string | null | undefined,
+  user: JwtUserPayload,
+): boolean {
+  if (isAdmin(user)) {
+    return true;
+  }
+  return typeof ownerId === 'string' && ownerId.length > 0 && ownerId === user.id;
+}
+
 const registerSchema = z.object({
   email: z.string().email().max(255),
   password: z.string().min(8).max(128),

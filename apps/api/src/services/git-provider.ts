@@ -1,3 +1,10 @@
+import {
+  assertNoRedirectResponse,
+  assertSafeDnsResolution,
+  validateSafeHttpUrl,
+  type DnsLookupImpl,
+} from './url-safety.js';
+
 export type GitProviderType = 'github' | 'gitlab';
 
 export interface DiscoveredGitRepo {
@@ -22,6 +29,7 @@ export interface FetchProviderReposOptions {
   fetchAll?: boolean;
   maxRepos?: number;
   fetchImpl?: typeof fetch;
+  lookupImpl?: DnsLookupImpl;
 }
 
 export interface FetchProviderReposResult {
@@ -40,20 +48,6 @@ const DEFAULT_PROVIDER_BASE_URLS: Record<GitProviderType, string> = {
   gitlab: 'https://gitlab.com',
 };
 
-function isBlockedMetadataHost(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  if (
-    host === '169.254.169.254' ||
-    host.startsWith('169.254.') ||
-    host === '0.0.0.0' ||
-    host === 'metadata.google.internal' ||
-    host.startsWith('fe80:')
-  ) {
-    return true;
-  }
-  return false;
-}
-
 export function validateProviderBaseUrl(
   provider: GitProviderType,
   rawBaseUrl?: string | null,
@@ -63,26 +57,7 @@ export function validateProviderBaseUrl(
     return DEFAULT_PROVIDER_BASE_URLS[provider];
   }
 
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    throw new Error('Base URL ไม่ถูกต้อง กรุณาระบุ URL ที่ขึ้นต้นด้วย https:// หรือ http://');
-  }
-
-  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-    throw new Error('Base URL ต้องใช้โปรโตคอล http:// หรือ https:// เท่านั้น');
-  }
-
-  if (parsed.username || parsed.password) {
-    throw new Error('ห้ามใส่ username หรือ password ใน Base URL');
-  }
-
-  if (isBlockedMetadataHost(parsed.hostname)) {
-    throw new Error('ไม่อนุญาตให้เชื่อมต่อกับ host ดังกล่าวด้วยเหตุผลด้านความปลอดภัย');
-  }
-
-  return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, '');
+  return validateSafeHttpUrl(trimmed, 'Base URL');
 }
 
 interface GitHubRepoRaw {
@@ -171,6 +146,11 @@ export async function fetchProviderRepos(
     Math.max(1, options.maxRepos ?? DEFAULT_MAX_REPOS),
   );
   const fetchFn = options.fetchImpl ?? fetch;
+  // Verify resolved DNS addresses before sending credentials (skip live DNS when unit tests inject only fetchImpl)
+  if (!options.fetchImpl || options.lookupImpl) {
+    const baseHost = new URL(baseUrl).hostname;
+    await assertSafeDnsResolution(baseHost, options.lookupImpl);
+  }
 
   const controller = new AbortController();
   const timeoutMs = scanAllPages ? 45_000 : 15_000;
@@ -211,8 +191,11 @@ export async function fetchProviderRepos(
             'X-GitHub-Api-Version': '2022-11-28',
             'User-Agent': 'SentinelCI',
           },
+          redirect: 'manual',
           signal: controller.signal,
         });
+
+        assertNoRedirectResponse(res);
 
         if (res.status === 401 || res.status === 403) {
           throw new Error('Token ไม่มีสิทธิ์หรือหมดอายุ (GitHub ตอบกลับ 401/403) กรุณาตรวจสอบสิทธิ์ repo ของ PAT');
@@ -299,8 +282,11 @@ export async function fetchProviderRepos(
           'PRIVATE-TOKEN': options.token,
           'User-Agent': 'SentinelCI',
         },
+        redirect: 'manual',
         signal: controller.signal,
       });
+
+      assertNoRedirectResponse(res);
 
       if (res.status === 401 || res.status === 403) {
         throw new Error('Token ไม่มีสิทธิ์หรือหมดอายุ (GitLab ตอบกลับ 401/403) กรุณาตรวจสอบสิทธิ์ read_api/read_repository ของ PAT');

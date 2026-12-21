@@ -8,29 +8,38 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { registerScanArtifactRoutes } from './scan-artifacts.js';
 
 const SCAN_ID = '11111111-2222-4333-8444-555555555555';
+const OWNER_ID = '00000000-0000-4000-8000-000000000001';
+const OTHER_USER_ID = '00000000-0000-4000-8000-000000000002';
+const ADMIN_ID = '00000000-0000-4000-8000-000000000099';
 const HTML_BODY = '<html><body><h1>Trivy</h1></body></html>';
 
 let root: string;
 let previousArtifactsDir: string | undefined;
 let token: string;
+let otherToken: string;
+let adminToken: string;
 
-function fakeDb(existingScanId: string | null): Database {
-  // Only the `scans` existence lookup is used by the artifact routes.
+function fakeDb(existingScanId: string | null, ownerId: string | null = OWNER_ID): Database {
+  // Only the `scans` existence & ownership lookup is used by the artifact routes.
   return {
     select: () => ({
       from: () => ({
         where: () => ({
-          limit: async () => (existingScanId ? [{ id: existingScanId }] : []),
+          limit: async () =>
+            existingScanId ? [{ id: existingScanId, createdBy: ownerId }] : [],
         }),
       }),
     }),
   } as unknown as Database;
 }
 
-async function buildApp(existingScanId: string | null = SCAN_ID): Promise<FastifyInstance> {
+async function buildApp(
+  existingScanId: string | null = SCAN_ID,
+  ownerId: string | null = OWNER_ID,
+): Promise<FastifyInstance> {
   const app = Fastify();
   await app.register(jwt, { secret: 'test-secret-for-artifacts' });
-  await registerScanArtifactRoutes(app, fakeDb(existingScanId));
+  await registerScanArtifactRoutes(app, fakeDb(existingScanId, ownerId));
   await app.ready();
   return app;
 }
@@ -50,9 +59,19 @@ beforeAll(async () => {
 
   const probe = await buildApp();
   token = probe.jwt.sign({
-    id: '00000000-0000-4000-8000-000000000001',
+    id: OWNER_ID,
     email: 'tester@example.com',
     role: 'member',
+  });
+  otherToken = probe.jwt.sign({
+    id: OTHER_USER_ID,
+    email: 'other@example.com',
+    role: 'member',
+  });
+  adminToken = probe.jwt.sign({
+    id: ADMIN_ID,
+    email: 'admin@example.com',
+    role: 'admin',
   });
   await probe.close();
 });
@@ -229,6 +248,32 @@ describe('GET /api/scans/:id/artifacts/file', () => {
       headers: { authorization: `Bearer ${token}` },
     });
     expect(res.statusCode).toBe(400);
+    await app.close();
+  });
+
+  it('blocks another member from listing or downloading artifacts, while allowing admin', async () => {
+    const app = await buildApp();
+    const listCross = await app.inject({
+      method: 'GET',
+      url: `/api/scans/${SCAN_ID}/artifacts`,
+      headers: { authorization: `Bearer ${otherToken}` },
+    });
+    expect([403, 404]).toContain(listCross.statusCode);
+
+    const fileCross = await app.inject({
+      method: 'GET',
+      url: `/api/scans/${SCAN_ID}/artifacts/file?path=reports/trivy-report.json`,
+      headers: { authorization: `Bearer ${otherToken}` },
+    });
+    expect([403, 404]).toContain(fileCross.statusCode);
+    expect(fileCross.body).not.toContain('"ok":true');
+
+    const adminFile = await app.inject({
+      method: 'GET',
+      url: `/api/scans/${SCAN_ID}/artifacts/file?path=reports/trivy-report.json`,
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    expect(adminFile.statusCode).toBe(200);
     await app.close();
   });
 });

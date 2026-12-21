@@ -23,6 +23,28 @@ describe('validateProviderBaseUrl', () => {
     expect(() => validateProviderBaseUrl('gitlab', 'http://169.254.169.254/latest')).toThrow();
     expect(() => validateProviderBaseUrl('github', 'https://user:pass@github.com')).toThrow();
   });
+
+  it.each([
+    'http://localhost:8080',
+    'http://sub.localhost/api',
+    'http://127.0.0.1:4000',
+    'http://127.0.1.1/api',
+    'http://0.0.0.0:8080',
+    'http://[::1]:8080',
+    'http://[0:0:0:0:0:0:0:1]/',
+    'http://[::]/',
+    'http://[::ffff:127.0.0.1]:4000',
+    'http://[::ffff:7f00:1]:4000',
+    'http://[::ffff:169.254.169.254]/latest',
+    'http://[::ffff:a9fe:a9fe]/latest',
+    'http://[fe80::1]/',
+    'http://docker-proxy:2375',
+    'http://postgres:5432',
+    'http://redis:6379',
+    'http://metadata.google.internal/computeMetadata/v1/',
+  ])('blocks loopback, IPv4-mapped IPv6, and internal infra SSRF URL: %s', (badUrl) => {
+    expect(() => validateProviderBaseUrl('gitlab', badUrl)).toThrow();
+  });
 });
 
 describe('repo mappers', () => {
@@ -305,5 +327,70 @@ describe('fetchProviderRepos', () => {
     expect(result.repos.map((r) => r.name)).toEqual(['svc-a', 'svc-b']);
     expect(result.hasMore).toBe(false);
     expect(result.truncated).toBe(false);
+  });
+
+  it('disables HTTP redirects and rejects 3xx responses on GitHub', async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 302,
+      headers: new Headers({ location: 'http://169.254.169.254/latest' }),
+      json: async () => [],
+    });
+
+    await expect(
+      fetchProviderRepos({
+        provider: 'github',
+        baseUrl: 'https://git.company.internal',
+        token: 'ghp_secret',
+        fetchImpl: mockFetch as unknown as typeof fetch,
+      }),
+    ).rejects.toThrow(/redirect/i);
+
+    expect(mockFetch).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ redirect: 'manual' }),
+    );
+  });
+
+  it('disables HTTP redirects and rejects 3xx responses on GitLab', async () => {
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 301,
+      headers: new Headers({ location: 'http://127.0.0.1:4000/api/health' }),
+      json: async () => [],
+    });
+
+    await expect(
+      fetchProviderRepos({
+        provider: 'gitlab',
+        baseUrl: 'https://gitlab.company.internal',
+        token: 'glpat_secret',
+        fetchImpl: mockFetch as unknown as typeof fetch,
+      }),
+    ).rejects.toThrow(/redirect/i);
+
+    expect(mockFetch).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ redirect: 'manual' }),
+    );
+  });
+
+  it('blocks requests when hostname resolves to a loopback or metadata IP', async () => {
+    const mockFetch = vi.fn();
+    const mockLookup = vi.fn().mockResolvedValue([
+      { address: '127.0.0.1', family: 4 },
+    ]);
+
+    await expect(
+      fetchProviderRepos({
+        provider: 'gitlab',
+        baseUrl: 'https://evil-rebind.example.com',
+        token: 'glpat_secret',
+        fetchImpl: mockFetch as unknown as typeof fetch,
+        lookupImpl: mockLookup,
+      }),
+    ).rejects.toThrow();
+
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 });
