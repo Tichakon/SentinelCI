@@ -603,6 +603,32 @@ export const api = {
       body: JSON.stringify(payload),
     });
   },
+  updateTemplateSource(
+    id: string,
+    payload: {
+      name?: string;
+      gitUrl?: string;
+      branch?: string;
+      credentialId?: string | null;
+    },
+  ) {
+    return apiFetch<{ source: TemplateSourceRecord }>(
+      `/api/template-sources/${encodeURIComponent(id)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+  deleteTemplateSource(id: string, options?: { deleteTemplates?: boolean }) {
+    const qs = options?.deleteTemplates ? '?deleteTemplates=true' : '';
+    return apiFetch<{ deleted: boolean; deletedTemplatesCount: number }>(
+      `/api/template-sources/${encodeURIComponent(id)}${qs}`,
+      {
+        method: 'DELETE',
+      },
+    );
+  },
   syncTemplateSource(id: string) {
     return apiFetch<{
       source: TemplateSourceRecord;
@@ -628,6 +654,11 @@ export const api = {
     return apiFetch<{ template: TemplateRecord }>(`/api/templates/${encodeURIComponent(id)}`, {
       method: 'PUT',
       body: JSON.stringify(payload),
+    });
+  },
+  deleteTemplate(id: string) {
+    return apiFetch<{ deleted: boolean }>(`/api/templates/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
     });
   },
   async validateTemplate(yamlContent: string): Promise<TemplateValidationResponse> {

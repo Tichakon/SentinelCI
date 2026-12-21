@@ -34,17 +34,21 @@
 
 ## 3. การจัดการ Template `.gitlab-ci.yml` (`/templates`)
 
-### 3.1 ดึง Template จาก Git Repository (แนะนำสำหรับ Repo ที่แยก Folder ไว้แล้ว)
-1. ไปที่เมนู **Templates**
-2. ในส่วน **Git Template Source** กรอกชื่อ Source, Git URL ของ Template Repo, Branch และเลือก Credential (ถ้าเป็น Private Repo)
-3. กดปุ่ม **Sync Now**
-4. ระบบจะดึงไฟล์ `*.yml` / `*.yaml` ทั้งหมดและจัดหมวดหมู่ตามโครงสร้าง Folder ให้ทางด้านซ้ายอัตโนมัติ
+### 3.1 ดึงและจัดการ Template จาก Git Repository (แนะนำสำหรับ Repo ที่แยก Folder ไว้แล้ว)
+1. ไปที่เมนู **Templates** แล้วกดปุ่ม **Git Sources** มุมขวาบนเพื่อเปิดแผงจัดการ Source (พับเก็บได้เพื่อให้พื้นที่ Editor กว้างขึ้น)
+2. กรอกชื่อ Source, Git URL ของ Template Repo, Branch และเลือก Credential (ถ้าเป็น Private Repo) แล้วกด **Register Source**
+3. กดปุ่ม **Sync Now** เพื่อให้ระบบดึงไฟล์ `*.yml` / `*.yaml` ทั้งหมดและจัดหมวดหมู่ตามโครงสร้าง Folder ให้ทางด้านซ้ายอัตโนมัติ
+4. สามารถกด **Edit** เพื่อแก้ไขชื่อ/Branch/Credential ของ Source เดิม หรือกด **Delete** เพื่อลบ Source (ในหน้าต่างยืนยันสามารถติ๊กเลือกว่าจะลบ Template ที่ซิงก์มาจาก Source นั้นทิ้งด้วย หรือเก็บไว้เป็น Custom Template)
 
-### 3.2 ดู แก้ไข และตรวจสอบความถูกต้องของ YAML
-- คลิกเลือกไฟล์ Template เพื่อเปิดดูหรือแก้ไขใน **Monaco Editor**
-- ระบบจะตรวจสอบ Syntax และ Security Policy ให้ทันที:
+### 3.2 ค้นหา ดู แก้ไข คัดลอก และลบ Template
+- **ค้นหาและกรอง:** ใช้ช่องค้นหาด้านซ้ายเพื่อค้นหาตามชื่อไฟล์หรือ Folder และใช้ปุ่มกรอง `All` / `Custom` / `Git`
+- **แก้ไขและตรวจสอบแบบเรียลไทม์:** คลิกเลือกไฟล์ Template เพื่อเปิดดูหรือแก้ไขใน **Monaco Editor** พร้อมแถบ **Pipeline Summary** สรุปรายชื่อ `Stages` และ `Jobs` (ชื่อ job + image) และตรวจสอบ Syntax / Security Policy ทันที:
   - **รองรับ:** `stages`, `variables`, `default`, `image`, `before_script`, `script`, `after_script`, `artifacts.paths`, `allow_failure`, `needs`, `timeout`, `include: local`, `extends` และ YAML Anchors
   - หากใช้ Docker Image ที่ไม่อยู่ใน Allowlist หรือคำสั่งที่ระบบไม่อนุญาต (เช่น `docker:dind`) ระบบจะขึ้นแจ้งเตือนให้ทราบทันที
+  - หากมีการแก้ไขที่ยังไม่ได้บันทึก ระบบจะแสดงป้าย `Unsaved changes` และถามยืนยันก่อนสลับไปไฟล์อื่น
+- **Fork / Duplicate และแจ้งเตือนไฟล์จาก Git:** หากเปิด Template ที่ซิงก์มาจาก Git ระบบจะแสดงแถบเตือนว่าการแก้ไขตรงนี้จะถูกเขียนทับเมื่อกด Sync รอบถัดไป สามารถกด **Fork as Custom** (หรือ **Duplicate** สำหรับ Custom Template) เพื่อคัดลอกมาเป็น Custom Template ใหม่ได้ทันที
+- **ลบ Template:** กดปุ่ม **Delete** บนแถบหัว Editor หรือปุ่ม `×` ข้างชื่อไฟล์ในรายการด้านซ้ายแล้วกดยืนยัน (ประวัติการสแกนเดิมที่เคยใช้ Template นี้จะยังคงอยู่)
+- **นำไปสแกนทันที:** กดปุ่ม **Use in New Scan** เพื่อเปิดหน้า `/scans/new` โดยเลือก Template นี้ให้โดยอัตโนมัติ
 
 ---
 

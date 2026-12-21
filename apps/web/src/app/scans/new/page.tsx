@@ -71,6 +71,7 @@ export default function NewScanPage() {
         const searchParams = new URLSearchParams(window.location.search);
         const fromScanId = searchParams.get('from');
         const fromProjectId = searchParams.get('projectId');
+        const fromTemplateId = searchParams.get('templateId');
 
         if (fromProjectId) {
           try {
@@ -125,6 +126,14 @@ export default function NewScanPage() {
           } catch (err) {
             if (!active) return;
             setError(err instanceof Error ? err.message : 'ไม่สามารถโหลดข้อมูลการสแกนเดิมได้');
+          }
+        } else if (fromTemplateId) {
+          const matched = tmplRes.templates.find((t) => t.id === fromTemplateId);
+          if (matched) {
+            setSelectedTemplateId(matched.id);
+            setPrefillNotice(
+              `เลือก Pipeline Template "${matched.name}" ให้แล้ว กรอก Git Repository URL เพื่อเริ่มสแกน`,
+            );
           }
         }
       } catch (err) {
