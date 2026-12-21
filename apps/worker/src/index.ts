@@ -413,11 +413,22 @@ async function handleRunScan(
       chunk: `Cloning ${scan.repoUrl} (branch: ${scan.branch})...\n`,
     });
 
+    const ignorePaths = scan.ignorePaths ?? [];
+    if (ignorePaths.length > 0) {
+      await publishEvent(redisPub, scanId, {
+        type: 'log',
+        jobName: 'clone',
+        stream: 'stdout',
+        chunk: `Ignore paths (not checked out, not scanned): ${ignorePaths.join(', ')}\n`,
+      });
+    }
+
     const { commitSha } = await safeGitClone(
       scan.repoUrl,
       scan.branch,
       workspaceDir,
       resolvedSecrets.gitCreds,
+      { ignorePaths },
     );
 
     await db

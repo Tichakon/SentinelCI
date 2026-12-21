@@ -9,6 +9,11 @@ import {
   type TemplateRecord,
 } from '@/lib/api';
 import { BranchPicker } from '@/components/BranchPicker';
+import {
+  IgnorePathsField,
+  ignorePathsToText,
+  parseIgnorePathsText,
+} from '@/components/IgnorePathsField';
 
 interface ProjectFormModalProps {
   open: boolean;
@@ -35,6 +40,7 @@ export function ProjectFormModal({
   const [defaultTemplateId, setDefaultTemplateId] = useState('');
   const [defaultCredentialId, setDefaultCredentialId] = useState('');
   const [groupId, setGroupId] = useState('');
+  const [ignorePathsText, setIgnorePathsText] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -48,6 +54,7 @@ export function ProjectFormModal({
       setDefaultTemplateId(editingProject.defaultTemplateId ?? '');
       setDefaultCredentialId(editingProject.defaultCredentialId ?? '');
       setGroupId(editingProject.groupId ?? '');
+      setIgnorePathsText(ignorePathsToText(editingProject.ignorePaths));
     } else {
       setName('');
       setRepoUrl('');
@@ -55,6 +62,7 @@ export function ProjectFormModal({
       setDefaultTemplateId('');
       setDefaultCredentialId('');
       setGroupId('');
+      setIgnorePathsText('');
     }
   }, [open, editingProject]);
 
@@ -78,6 +86,7 @@ export function ProjectFormModal({
         defaultTemplateId: defaultTemplateId || null,
         defaultCredentialId: defaultCredentialId || null,
         groupId: groupId || null,
+        ignorePaths: parseIgnorePathsText(ignorePathsText),
       };
 
       const res = editingProject
@@ -214,6 +223,13 @@ export function ProjectFormModal({
               </select>
             </div>
           </div>
+
+          <IgnorePathsField
+            id="project-ignore-paths"
+            label="Ignore paths เริ่มต้น (ไม่บังคับ)"
+            value={ignorePathsText}
+            onChange={setIgnorePathsText}
+          />
 
           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-800 pt-4">
             <button

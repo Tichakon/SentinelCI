@@ -55,6 +55,7 @@
 2. กดปุ่ม **+ สร้างโปรเจกต์** เพื่อเพิ่ม Repository ใหม่ พร้อมกำหนดค่าเริ่มต้น:
    - **Git Repository URL:** ระบบจะ normalize URL อัตโนมัติ (เช่นตัด `.git` ท้าย URL) เพื่อป้องกันโปรเจกต์ซ้ำ
    - **Default Branch, Default Template และ Default Credential:** ใช้เป็นค่าเริ่มต้นเมื่อกดสแกนจากโปรเจกต์นี้ (ช่อง Default Branch ดึงรายการ Branch จาก Repo มาให้เลือกเช่นเดียวกับหน้า New Scan) (หาก Credential ที่ผูกไว้ถูกลบ ระบบจะตั้งค่าเป็นว่างให้เลือกใหม่ได้โดยไม่ทำให้โปรเจกต์พัง)
+   - **Ignore paths เริ่มต้น (ไม่บังคับ):** รายการ path ที่ข้ามตอน clone ของทุกสแกนในโปรเจกต์นี้ (ดูรายละเอียดและข้อจำกัดในหัวข้อ 5)
    - **การสร้างโปรเจกต์อัตโนมัติ:** ไม่ต้องสร้างโปรเจกต์ก่อนก็ได้ ที่หน้า **New Scan** หากวาง URL ใหม่ระบบจะสร้างโปรเจกต์จาก URL นั้นให้ตอนกด **Start Scan** (ใช้ Branch และ Credential ของการสแกนนั้นเป็นค่าเริ่มต้น ไม่ผูก Template เพื่อไม่ให้ YAML Override ชั่วคราวกลายเป็นค่าเริ่มต้น) และถ้า URL ตรงกับโปรเจกต์ที่มีอยู่แล้ว ระบบจะผูกเข้ากับโปรเจกต์เดิมให้
 3. บนการ์ดของแต่ละโปรเจกต์ สามารถกด **สแกนทันที** (ระบบจะกรอก Repo, Branch, Template และ Credential ให้อัตโนมัติที่หน้า New Scan โดยยังปรับแต่ง YAML Override รายครั้งได้ตามเดิม) หรือกด **ดูประวัติ** เพื่อเปิดหน้า `/projects/[id]` ดูเฉพาะประวัติการสแกนของโปรเจกต์นั้น
 4. สามารถกด **แก้ไข** หรือ **ลบ** โปรเจกต์ได้ตลอดเวลา (การลบโปรเจกต์จะไม่ลบประวัติการสแกนเดิม)
@@ -82,6 +83,11 @@
    - **Git Repository URL:** วาง URL ของโปรเจกต์ที่ต้องการสแกน (รองรับ `https://` และ `ssh://` จาก GitHub, GitLab, Bitbucket หรือ Git ภายในองค์กร)
    - **Branch:** เมื่อกรอก Git Repository URL แล้ว ระบบจะดึงรายการ Branch ทั้งหมดจาก Repo มาให้เลือกในรายการแบบ Dropdown อัตโนมัติ (ถ้า Repo เป็น Private ให้เลือก Credential ก่อน) หากดึงรายการไม่ได้ ช่องจะกลายเป็นช่องพิมพ์ชื่อ Branch เอง (เช่น `main`, `develop`)
    - **Git Credential:** เลือก Credential ที่บันทึกไว้ (เว้นว่างได้สำหรับ Public Repo)
+   - **Ignore paths (ไม่บังคับ):** รายการไฟล์/โฟลเดอร์ที่ **ไม่ต้องดึงลง workspace และไม่ถูกสแกน** (หนึ่งบรรทัดต่อหนึ่ง path) เช่น `IPS/Layouts/UserManual/` หรือ `*.min.js` ใช้เมื่อ Clone ล้มด้วยข้อความ `Filename too long` (Linux จำกัดชื่อไฟล์ไม่เกิน 255 ไบต์ ภาษาไทยนับ 3 ไบต์ต่ออักษร) หรืออยากข้ามไฟล์ที่ไม่ใช่โค้ดของทีม
+     - path ที่มี `/` นับจาก root ของ Repo (เช่น `docs/legacy`) ส่วนชื่อที่ไม่มี `/` (เช่น `*.min.js`, `vendor/`) จะตรงกับทุกระดับของโฟลเดอร์
+     - ห้ามใช้ `..`, `\`, ขึ้นต้นด้วย `#` หรือ `!`, ห้ามชี้ `.git` และห้ามครอบคลุมทั้ง Repo (เช่น `*`) ใส่ได้ไม่เกิน 50 รายการ รายการละไม่เกิน 300 ตัวอักษร
+     - ถ้าเลือกโปรเจกต์ที่ตั้ง **Ignore paths เริ่มต้น** ไว้ ระบบจะกรอกให้ในช่องนี้ (แก้หรือลบได้เฉพาะสแกนครั้งนี้) และแสดงรายการที่ข้ามไว้ใน Live Log ของขั้น clone
+     - **ข้อจำกัด:** ไฟล์ที่ข้ามไปไม่ถูกตรวจโดย Semgrep, Trivy และ SonarQube ส่วน Gitleaks อ่านจากประวัติ Git (`.git`) จึงอาจยังตรวจเนื้อหา path ที่ข้ามอยู่
 3. เลือก **Template `.gitlab-ci.yml`** ที่ต้องการใช้สแกน
    - *(ทางเลือก)* หากต้องการปรับแก้ Pipeline เฉพาะการสแกนครั้งนี้ สามารถแก้ไขในช่อง **YAML Override** ได้โดยไม่กระทบไฟล์ Template ต้นฉบับ
 4. กด **Validate & Preview** เพื่อตรวจสอบความถูกต้องก่อนรัน จากนั้นกด **Start Scan**
@@ -118,6 +124,10 @@
 - หน้า **Template Editor** (`/templates`) จะมีบล็อก `artifacts: paths: [trivy-report.json]` ให้อัตโนมัติในเทมเพลตเริ่มต้น เพื่อให้ได้ไฟล์รายงานตั้งแต่ครั้งแรก
 
 ### 5.4 ส่งต่อไปจัดการต่อใน DefectDojo และ SonarQube
+- **SonarQube หรือ Registry ภายในองค์กร (IP วง Private):** Egress Allowlist ในหน้า `/settings` ใช้กับปลายทางสาธารณะเท่านั้น ปลายทางภายในต้องให้ผู้ดูแล Server เพิ่มชื่อ host ใน `EGRESS_INTERNAL_HOSTS` (ใช้ได้เฉพาะพอร์ต `80`/`443`)
+  - Registry บางตัว (เช่น Harbor) ส่งต่อการดาวน์โหลดไฟล์ไปยัง host ของ Object Storage (เช่น MinIO) ต้องเพิ่มทั้งสอง host ถ้า log แจ้ง `Forbidden` ให้ดูชื่อ host ใน URL ที่ error
+- **`sonar-scanner` กับ SonarQube ภายนอก Docker:** ต้องระบุ Proxy ให้ scanner โดยเพิ่ม `-Dsonar.scanner.proxyHost=egress-proxy -Dsonar.scanner.proxyPort=3128` ในคำสั่ง `sonar-scanner` (ไม่ต้องใส่เมื่อใช้ `http://sonarqube:9000` ของ `dev-sonar`)
+- **ใบรับรอง HTTPS จาก CA ภายในองค์กร:** เครื่องมือสแกนใน Job Container อาจไม่เชื่อถือและแจ้ง error เรื่อง certificate
 - หากระบบเชื่อมต่อ **DefectDojo** ไว้ (ตั้งค่าที่ `/settings` → **External DefectDojo Integration**) ผลสแกนจะถูกส่งขึ้น DefectDojo อัตโนมัติ และจะมีปุ่ม **Open in DefectDojo** เพื่อเข้าไปทำ Triage, Dedupe หรือ Assign งานให้ทีม Dev ต่อได้ทันที
   - **สร้าง Product และ Engagement อัตโนมัติ:** หากปล่อยช่อง **Default Product Name** ว่างไว้ ระบบจะสร้าง Product ใน DefectDojo ตาม **ชื่อ Project ใน SentinelCI** ให้อัตโนมัติ (หากสแกนแบบไม่ผูกโปรเจกต์ จะใช้ Repository ในรูปแบบ `host/owner/repo` แทน) ภายใต้ Product Type `SentinelCI` โดยใช้ **1 Engagement ต่อ 1 Branch** (`CI/CD - <branch>`)
   - **หมายเหตุ:** หากกรอก **Default Product Name** ทุกโปรเจกต์จะรวมลง Product ชื่อเดียวกันนั้น ควรใช้เฉพาะกรณีที่ต้องการรวมผลทั้งหมดไว้ที่เดียว
@@ -192,6 +202,7 @@ sonarqube-scan:
     - PROJECT_LABEL="${SONAR_PROJECT_PREFIX:-${CI_PROJECT_NAME:-my-app}}"
     - PROJECT_KEY="${PROJECT_SLUG}-${SAFE_BRANCH}"
     - echo "${PROJECT_KEY}" > .sonar-project-key
+    # SonarQube ภายนอก Docker: เพิ่ม -Dsonar.scanner.proxyHost=egress-proxy -Dsonar.scanner.proxyPort=3128
     - sonar-scanner -Dsonar.projectKey="${PROJECT_KEY}" -Dsonar.projectName="${PROJECT_LABEL} (${CI_COMMIT_BRANCH:-main})" -Dsonar.sources=. -Dsonar.host.url="${SONAR_HOST_URL}"
   after_script:
     - rm -rf /workspace/.sonar
@@ -331,5 +342,6 @@ sonarqube-export:
 |---|---|---|
 | **REJECTED (Policy Violation)** | Docker Image ใน Template ไม่อยู่ใน Image Allowlist หรือใช้ `docker:dind` | เปลี่ยนไปใช้ Image ที่อนุมัติแล้ว หรือแจ้ง Admin เพิ่ม Image ในหน้า `/settings` |
 | **Clone ล้มเหลว** | URL ผิด, Branch ไม่มีอยู่จริง หรือ Private Repo ไม่ได้เลือก Credential | ตรวจสอบ URL/Branch และเลือก Git Credential ให้ถูกต้อง |
+| **Clone ล้มเหลวด้วย `Filename too long`** | มีไฟล์ใน Repo ที่ชื่อยาวเกิน 255 ไบต์ (ชื่อภาษาไทยยาว ๆ จาก Windows) | เพิ่มไฟล์/โฟลเดอร์นั้นในช่อง **Ignore paths** ของหน้า New Scan หรือของโปรเจกต์ (ไฟล์ที่ข้ามจะไม่ถูกสแกน) หรือให้เจ้าของ Repo ตั้งชื่อไฟล์ให้สั้นลง |
 | **Job ขึ้น TIMED_OUT** | งานสแกนใช้เวลานานเกินกำหนด Timeout | ลดขอบเขตการสแกน หรือแจ้ง Admin ปรับเพดาน Timeout ใน `/settings` |
 | **ไม่พบ Findings ใน Report Summary** | Job ไม่ได้ประกาศ `artifacts.paths` หรือรูปแบบไฟล์ไม่ใช่ SARIF/JSON มาตรฐาน | ตรวจสอบ `artifacts.paths` ใน `.gitlab-ci.yml` ให้ชี้ไปที่ไฟล์ผลลัพธ์ (เช่น `semgrep.sarif`) |

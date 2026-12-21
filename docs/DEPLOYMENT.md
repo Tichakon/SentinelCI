@@ -82,6 +82,7 @@ cp .env.example .env
 | `DEFECTDOJO_API_TOKEN` | ว่าง | API Token ของ DefectDojo (เป็นความลับ ห้าม commit) |
 | `DEFECTDOJO_PUBLIC_URL` | `http://localhost:8081` | URL ที่ผู้ใช้เปิดดู DefectDojo ได้ ใช้สร้างลิงก์ในหน้าเว็บ |
 | `SONARQUBE_PUBLIC_URL` | `http://localhost:9000` | URL ที่ผู้ใช้เปิดดู SonarQube ได้ |
+| `EGRESS_INTERNAL_HOSTS` | ว่าง | ชื่อ host ภายในองค์กร (IP วง Private) ที่งานสแกนเข้าถึงได้บนพอร์ต `80`/`443` คั่นด้วยจุลภาค รับเฉพาะชื่อเต็ม (ไม่รับ IP และ wildcard) เช่น SonarQube หรือ Registry ภายใน **งานสแกนทุกงานเข้าถึง host เหล่านี้ได้** ใส่เท่าที่จำเป็น (DefectDojo ไม่ต้องใส่) แก้แล้วให้รัน `docker compose up -d egress-proxy` ถ้า IP ของ host อยู่ในช่วงเดียวกับ Docker network (เช่น `172.18.0.0/16`) ต้องตั้ง `default-address-pools` ใน `daemon.json` |
 | `WORKER_CONCURRENCY` | `2` | จำนวนงานสแกนที่รันพร้อมกันต่อ worker ปรับตาม CPU/RAM |
 | `JOB_NETWORK_NAME` | `security_scanner_internal` | ชื่อ Docker network ที่ Job Container ใช้ ต้องเป็น `<ชื่อโปรเจกต์>_scanner_internal` |
 | `WORKSPACE_VOLUME_NAME` | `security_scanner_workspaces` | ชื่อ Docker volume ของ workspace ต้องเป็น `<ชื่อโปรเจกต์>_scanner_workspaces` |

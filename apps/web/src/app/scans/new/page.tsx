@@ -13,6 +13,11 @@ import {
 } from '@/lib/api';
 import { YamlEditor } from '@/components/YamlEditor';
 import { BranchPicker } from '@/components/BranchPicker';
+import {
+  IgnorePathsField,
+  ignorePathsToText,
+  parseIgnorePathsText,
+} from '@/components/IgnorePathsField';
 
 const DEFAULT_OVERRIDE_YAML = `stages:
   - test
@@ -31,6 +36,7 @@ export default function NewScanPage() {
   const [repoUrl, setRepoUrl] = useState('');
   const [branch, setBranch] = useState('main');
   const [credentialId, setCredentialId] = useState('');
+  const [ignorePathsText, setIgnorePathsText] = useState('');
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
   const [useYamlOverride, setUseYamlOverride] = useState(false);
   const [yamlOverride, setYamlOverride] = useState(DEFAULT_OVERRIDE_YAML);
@@ -73,6 +79,7 @@ export default function NewScanPage() {
             setProjectId(project.id);
             setRepoUrl(project.repoUrl);
             setBranch(project.defaultBranch || 'main');
+            setIgnorePathsText(ignorePathsToText(project.ignorePaths));
             if (
               project.defaultCredentialId &&
               credRes.credentials.some((c) => c.id === project.defaultCredentialId)
@@ -99,6 +106,7 @@ export default function NewScanPage() {
             const { scan: prevScan } = prev;
             setRepoUrl(prevScan.repoUrl);
             setBranch(prevScan.branch);
+            setIgnorePathsText(ignorePathsToText(prevScan.ignorePaths));
             if (
               prevScan.credentialId &&
               credRes.credentials.some((c) => c.id === prevScan.credentialId)
@@ -167,6 +175,7 @@ export default function NewScanPage() {
     setProjectId(project.id);
     setRepoUrl(project.repoUrl);
     setBranch(project.defaultBranch || 'main');
+    setIgnorePathsText(ignorePathsToText(project.ignorePaths));
     setCredentialId(
       project.defaultCredentialId &&
         credentials.some((c) => c.id === project.defaultCredentialId)
@@ -229,6 +238,7 @@ export default function NewScanPage() {
         branch: branch.trim() || 'main',
         templateId: templateIdToUse,
         credentialId: credentialId || null,
+        ignorePaths: parseIgnorePathsText(ignorePathsText),
       });
 
       router.push(`/scans/${res.scan.id}`);
@@ -339,6 +349,8 @@ export default function NewScanPage() {
               />
             </div>
           </div>
+
+          <IgnorePathsField value={ignorePathsText} onChange={setIgnorePathsText} />
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div>

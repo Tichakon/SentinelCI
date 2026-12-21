@@ -99,6 +99,7 @@ export interface ScanRecord {
   commitSha: string | null;
   templateId: string | null;
   credentialId?: string | null;
+  ignorePaths?: string[] | null;
   mergedYaml: string | null;
   status: string;
   summaryCountsJson: ScanSummaryCounts | null;
@@ -187,6 +188,7 @@ export interface ProjectRecord {
   defaultTemplateId: string | null;
   defaultCredentialId: string | null;
   groupId: string | null;
+  ignorePaths?: string[] | null;
   groupName?: string | null;
   groupColor?: string | null;
   defaultTemplateName?: string | null;
@@ -567,6 +569,7 @@ export const api = {
     branch: string;
     templateId?: string | null;
     credentialId?: string | null;
+    ignorePaths?: string[];
   }) {
     return apiFetch<{ scan: ScanRecord }>('/api/scans', {
       method: 'POST',
@@ -776,6 +779,7 @@ export const api = {
     defaultTemplateId?: string | null;
     defaultCredentialId?: string | null;
     groupId?: string | null;
+    ignorePaths?: string[] | null;
   }) {
     return apiFetch<{ project: ProjectRecord }>('/api/projects', {
       method: 'POST',
@@ -791,6 +795,7 @@ export const api = {
       defaultTemplateId?: string | null;
       defaultCredentialId?: string | null;
       groupId?: string | null;
+      ignorePaths?: string[] | null;
     },
   ) {
     return apiFetch<{ project: ProjectRecord }>(`/api/projects/${encodeURIComponent(id)}`, {

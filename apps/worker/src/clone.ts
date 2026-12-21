@@ -1,8 +1,9 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { buildSparseCheckoutContent, normalizeIgnorePaths } from '@scanner/pipeline-core';
 
 const execFileAsync = promisify(execFile);
 
@@ -108,17 +109,76 @@ async function stripEmbeddedTokenFromGitConfig(
   }
 }
 
+export function buildCloneArgs(
+  branch: string,
+  cloneUrl: string,
+  targetDir: string,
+  noCheckout: boolean,
+): string[] {
+  return [
+    'clone',
+    '--depth',
+    '1',
+    '--no-recurse-submodules',
+    ...(noCheckout ? ['--no-checkout'] : []),
+    '--branch',
+    branch,
+    '--',
+    cloneUrl,
+    targetDir,
+  ];
+}
+
+/**
+ * Adds a hint to clone errors that users can fix themselves. Linux limits a single file name
+ * to 255 bytes (Thai characters take 3 bytes each), so long names from Windows repos fail to check out.
+ */
+export function withCloneHint(message: string): string {
+  if (/Filename too long/i.test(message)) {
+    return (
+      `${message}\n` +
+      'Hint: a file name in this repository is longer than 255 bytes (Linux limit; Thai characters ' +
+      'count as 3 bytes each). Add the folder or file to "Ignore paths" for this scan/project to skip it, ' +
+      'or shorten the file name in the repository.'
+    );
+  }
+  return message;
+}
+
+/**
+ * Populates the working tree of a repository cloned with --no-checkout, skipping `ignorePaths`
+ * (git sparse-checkout, non-cone mode). Patterns are written to `.git/info/sparse-checkout` as
+ * a file, never passed to git as arguments. Ignored files are never written to disk.
+ */
+export async function checkoutWithIgnorePaths(
+  targetDir: string,
+  ignorePaths: readonly string[],
+  env: NodeJS.ProcessEnv,
+): Promise<void> {
+  const paths = normalizeIgnorePaths(ignorePaths);
+  const gitDir = join(targetDir, '.git');
+  await mkdir(join(gitDir, 'info'), { recursive: true });
+  await writeFile(join(gitDir, 'info', 'sparse-checkout'), buildSparseCheckoutContent(paths), 'utf8');
+  const opts = { cwd: targetDir, env, timeout: 120_000, maxBuffer: 10 * 1024 * 1024 };
+  await execFileAsync('git', ['config', 'core.sparseCheckout', 'true'], opts);
+  await execFileAsync('git', ['config', 'core.sparseCheckoutCone', 'false'], opts);
+  await execFileAsync('git', ['read-tree', '-mu', 'HEAD'], opts);
+}
+
 export async function safeGitClone(
   repoUrl: string,
   branch: string,
   targetDir: string,
   gitCreds?: GitCloneCredentials,
+  options?: { ignorePaths?: readonly string[] | null },
 ): Promise<SafeCloneResult> {
   const sanitizedUrl = validateCloneUrl(repoUrl);
   const safeBranch = branch.trim();
   if (!safeBranch || safeBranch.startsWith('-')) {
     throw new Error('Invalid branch name');
   }
+  // Validate again here: the worker must not trust values stored by other components
+  const ignorePaths = normalizeIgnorePaths(options?.ignorePaths ?? []);
 
   const gitToken = gitCreds?.type === 'git_pat' ? gitCreds.token : undefined;
   const gitUsername = gitCreds?.type === 'git_pat' ? gitCreds.username : undefined;
@@ -139,26 +199,19 @@ export async function safeGitClone(
 
     await execFileAsync(
       'git',
-      [
-        'clone',
-        '--depth',
-        '1',
-        '--no-recurse-submodules',
-        '--branch',
-        safeBranch,
-        '--',
-        cloneUrl,
-        targetDir,
-      ],
+      buildCloneArgs(safeBranch, cloneUrl, targetDir, ignorePaths.length > 0),
       {
         env,
         timeout: 120_000,
         maxBuffer: 10 * 1024 * 1024,
       },
     );
+    if (ignorePaths.length > 0) {
+      await checkoutWithIgnorePaths(targetDir, ignorePaths, env);
+    }
   } catch (err) {
     const rawMsg = err instanceof Error ? err.message : String(err);
-    throw new Error(`Git clone failed: ${redactToken(rawMsg, gitToken)}`);
+    throw new Error(`Git clone failed: ${withCloneHint(redactToken(rawMsg, gitToken))}`);
   } finally {
     // Always attempt to scrub any embedded token from .git/config and remove temp SSH key
     await stripEmbeddedTokenFromGitConfig(targetDir, sanitizedUrl, gitToken);

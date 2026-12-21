@@ -56,6 +56,8 @@ services:
     image: ubuntu/squid:5.2-22.04_beta
     restart: unless-stopped
     entrypoint: ["/bin/sh", "/usr/local/bin/egress-entrypoint.sh"]
+    environment:
+      EGRESS_INTERNAL_HOSTS: ${EGRESS_INTERNAL_HOSTS:-}
     volumes:
       - ./infra/egress-proxy/squid.conf:/etc/squid/squid.conf:ro
       - ./infra/egress-proxy/entrypoint.sh:/usr/local/bin/egress-entrypoint.sh:ro

@@ -17,6 +17,7 @@ import { validateGitUrl } from '../services/git-sync.js';
 import { ensureProjectForRepo, findProjectByRepoUrl } from '../services/project-resolver.js';
 import { selectLatestCompletedScanPerProject } from '../services/dashboard-summary.js';
 import { ALLOWED_GROUP_COLORS } from './project-groups.js';
+import { parseIgnorePaths } from '../services/ignore-paths.js';
 
 const idParamSchema = z.object({
   id: z.string().uuid(),
@@ -29,6 +30,7 @@ const createProjectSchema = z.object({
   defaultTemplateId: z.string().uuid().optional().nullable(),
   defaultCredentialId: z.string().uuid().optional().nullable(),
   groupId: z.string().uuid().optional().nullable(),
+  ignorePaths: z.array(z.string().max(1000)).max(200).optional().nullable(),
 });
 
 const updateProjectSchema = z.object({
@@ -38,6 +40,7 @@ const updateProjectSchema = z.object({
   defaultTemplateId: z.string().uuid().optional().nullable(),
   defaultCredentialId: z.string().uuid().optional().nullable(),
   groupId: z.string().uuid().optional().nullable(),
+  ignorePaths: z.array(z.string().max(1000)).max(200).optional().nullable(),
 });
 
 const bulkImportSchema = z.object({
@@ -273,6 +276,15 @@ export async function registerProjectRoutes(
         });
       }
 
+      let ignorePaths: string[] | null = null;
+      if (parsed.data.ignorePaths) {
+        const ignoreResult = parseIgnorePaths(parsed.data.ignorePaths);
+        if (!ignoreResult.ok) {
+          return reply.code(400).send({ error: ignoreResult.error });
+        }
+        ignorePaths = ignoreResult.paths;
+      }
+
       if (parsed.data.defaultTemplateId) {
         const [tmpl] = await db
           .select({ id: templates.id })
@@ -322,6 +334,7 @@ export async function registerProjectRoutes(
           defaultTemplateId: parsed.data.defaultTemplateId ?? null,
           defaultCredentialId: parsed.data.defaultCredentialId ?? null,
           groupId: parsed.data.groupId ?? null,
+          ignorePaths,
           createdBy: request.user.id,
         })
         .returning();
@@ -371,6 +384,18 @@ export async function registerProjectRoutes(
 
       if (!existing) {
         return reply.code(404).send({ error: 'Project not found' });
+      }
+
+      // undefined = leave unchanged; null or [] = clear
+      let nextIgnorePaths: string[] | null | undefined;
+      if (parsed.data.ignorePaths === null) {
+        nextIgnorePaths = null;
+      } else if (parsed.data.ignorePaths) {
+        const ignoreResult = parseIgnorePaths(parsed.data.ignorePaths);
+        if (!ignoreResult.ok) {
+          return reply.code(400).send({ error: ignoreResult.error });
+        }
+        nextIgnorePaths = ignoreResult.paths;
       }
 
       let nextRepoUrl = existing.repoUrl;
@@ -451,6 +476,7 @@ export async function registerProjectRoutes(
               : existing.defaultCredentialId,
           groupId:
             parsed.data.groupId !== undefined ? parsed.data.groupId : existing.groupId,
+          ignorePaths: nextIgnorePaths !== undefined ? nextIgnorePaths : existing.ignorePaths,
           updatedAt: new Date(),
         })
         .where(eq(projects.id, existing.id))

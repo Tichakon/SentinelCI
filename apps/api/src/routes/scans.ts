@@ -15,6 +15,7 @@ import {
 import { authenticate } from './auth.js';
 import { validateGitUrl } from '../services/git-sync.js';
 import { ensureProjectForRepo } from '../services/project-resolver.js';
+import { parseIgnorePaths } from '../services/ignore-paths.js';
 import type { QueueService } from '../services/queue.js';
 import { loadConfig } from '../config.js';
 
@@ -54,6 +55,8 @@ const createScanSchema = z.object({
   branch: z.string().min(1).max(120).default('main'),
   templateId: z.string().uuid().optional().nullable(),
   credentialId: z.string().uuid().optional().nullable(),
+  // Omitted/null = use the project's default; [] = clone everything
+  ignorePaths: z.array(z.string().max(1000)).max(200).optional().nullable(),
 });
 
 const idParamSchema = z.object({
@@ -98,10 +101,20 @@ export async function registerScanRoutes(
 
       const branch = parsed.data.branch.trim();
 
+      let requestedIgnorePaths: string[] | null | undefined;
+      if (parsed.data.ignorePaths) {
+        const ignoreResult = parseIgnorePaths(parsed.data.ignorePaths);
+        if (!ignoreResult.ok) {
+          return reply.code(400).send({ error: ignoreResult.error });
+        }
+        requestedIgnorePaths = ignoreResult.paths;
+      }
+
       let resolvedProjectId: string | null = null;
+      let projectIgnorePaths: string[] | null = null;
       if (parsed.data.projectId) {
         const [proj] = await db
-          .select({ id: projects.id, repoUrl: projects.repoUrl })
+          .select({ id: projects.id, repoUrl: projects.repoUrl, ignorePaths: projects.ignorePaths })
           .from(projects)
           .where(and(eq(projects.id, parsed.data.projectId), eq(projects.createdBy, request.user.id)))
           .limit(1);
@@ -114,6 +127,7 @@ export async function registerScanRoutes(
           });
         }
         resolvedProjectId = proj.id;
+        projectIgnorePaths = proj.ignorePaths ?? null;
       } else {
         // Attach to the user's existing project for this repo, or create one automatically
         const project = await ensureProjectForRepo(db, request.user.id, {
@@ -122,7 +136,12 @@ export async function registerScanRoutes(
           credentialId: parsed.data.credentialId ?? null,
         });
         resolvedProjectId = project.id;
+        projectIgnorePaths = project.ignorePaths ?? null;
       }
+
+      // An explicit list (even empty) on the request wins; otherwise inherit the project default
+      const effectiveIgnorePaths =
+        requestedIgnorePaths !== undefined ? requestedIgnorePaths : projectIgnorePaths;
 
       const [created] = await db
         .insert(scans)
@@ -132,6 +151,7 @@ export async function registerScanRoutes(
           branch: parsed.data.branch.trim(),
           templateId: parsed.data.templateId ?? null,
           credentialId: parsed.data.credentialId ?? null,
+          ignorePaths: effectiveIgnorePaths,
           status: 'queued',
           createdBy: request.user.id,
         })

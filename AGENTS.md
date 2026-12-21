@@ -58,7 +58,7 @@
 - `packages/report-summary/` — Light Parser สำหรับ SARIF 2.1.0, Semgrep JSON, Trivy JSON, Gitleaks JSON และ DefectDojo `scan_type` Mapper
 - `packages/db/` — Drizzle ORM Schema (8 ตาราง) และ AES-256-GCM Credential Vault (`crypto.ts`)
 - `infra/docker/` — `api.Dockerfile`, `worker.Dockerfile`, `web.Dockerfile`
-- `infra/egress-proxy/squid.conf` — กฎ Egress Allowlist Proxy สำหรับ Job Containers
+- `infra/egress-proxy/squid.conf` — กฎ Egress Allowlist Proxy สำหรับ Job Containers (host ภายในวง Private เปิดผ่าน `EGRESS_INTERNAL_HOSTS` เท่านั้น; เครื่องมือ Java เช่น `sonar-scanner` ไม่อ่าน `HTTPS_PROXY` ต้องส่ง `-Dsonar.scanner.proxyHost/proxyPort`)
 - `docker-compose.yml` — รันทั้งระบบ (มี profile `dev-dojo` สำหรับเปิด DefectDojo ทดสอบบนเครื่องเดียว)
 
 ---

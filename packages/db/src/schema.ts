@@ -124,6 +124,8 @@ export const projects = pgTable(
     groupId: uuid('group_id').references(() => projectGroups.id, {
       onDelete: 'set null',
     }),
+    // Repo paths skipped at clone time (sparse-checkout); default for new scans of this project
+    ignorePaths: jsonb('ignore_paths').$type<string[]>(),
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'cascade' }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
@@ -146,6 +148,8 @@ export const scans = pgTable('scans', {
   defectdojoEngagementUrl: text('defectdojo_engagement_url'),
   sonarqubeUrl: text('sonarqube_url'),
   errorMessage: text('error_message'),
+  // Repo paths skipped at clone time for this scan (null = clone everything)
+  ignorePaths: jsonb('ignore_paths').$type<string[]>(),
   startedAt: timestamp('started_at', { withTimezone: true }),
   finishedAt: timestamp('finished_at', { withTimezone: true }),
   createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
