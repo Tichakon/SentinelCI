@@ -13,8 +13,25 @@ export interface WorkerConfig {
   workspacesDir: string;
   workspaceVolumeName?: string;
   workerConcurrency: number;
+  workspaceOrphanMaxAgeHours: number;
+  artifactRetentionDays: number;
   sonarqubePublicUrl: string;
   defectdojoPublicUrl: string;
+}
+
+function parseNonNegativeNumber(
+  raw: string | undefined,
+  defaultValue: number,
+  envName: string,
+): number {
+  if (raw === undefined || raw.trim() === '') {
+    return defaultValue;
+  }
+  const parsed = Number.parseFloat(raw);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    throw new Error(`Invalid ${envName}: ${raw}`);
+  }
+  return parsed;
 }
 
 export function loadConfig(): WorkerConfig {
@@ -23,6 +40,17 @@ export function loadConfig(): WorkerConfig {
   if (!Number.isFinite(workerConcurrency) || workerConcurrency < 1) {
     throw new Error(`Invalid WORKER_CONCURRENCY: ${rawConcurrency}`);
   }
+
+  const workspaceOrphanMaxAgeHours = parseNonNegativeNumber(
+    process.env.WORKSPACE_ORPHAN_MAX_AGE_HOURS,
+    6,
+    'WORKSPACE_ORPHAN_MAX_AGE_HOURS',
+  );
+  const artifactRetentionDays = parseNonNegativeNumber(
+    process.env.ARTIFACT_RETENTION_DAYS,
+    0,
+    'ARTIFACT_RETENTION_DAYS',
+  );
 
   return {
     databaseUrl:
@@ -39,6 +67,8 @@ export function loadConfig(): WorkerConfig {
     workspacesDir: resolve(process.env.WORKSPACES_DIR ?? tmpdir()),
     workspaceVolumeName: process.env.WORKSPACE_VOLUME_NAME?.trim() || undefined,
     workerConcurrency,
+    workspaceOrphanMaxAgeHours,
+    artifactRetentionDays,
     sonarqubePublicUrl:
       process.env.SONARQUBE_PUBLIC_URL?.trim() || 'http://localhost:9000',
     defectdojoPublicUrl:

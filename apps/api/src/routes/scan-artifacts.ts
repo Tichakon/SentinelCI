@@ -1,5 +1,6 @@
 import { createReadStream } from 'node:fs';
-import { resolve } from 'node:path';
+import { stat } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
@@ -11,6 +12,15 @@ import {
   listScanArtifacts,
   resolveScanArtifactFile,
 } from '../services/scan-artifacts.js';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function artifactRetentionDays(): number {
+  const raw = process.env.ARTIFACT_RETENTION_DAYS;
+  if (!raw || raw.trim() === '') return 0;
+  const parsed = Number.parseFloat(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+}
 
 const idParamSchema = z.object({
   id: z.string().uuid(),
@@ -39,7 +49,13 @@ export async function registerScanArtifactRoutes(
       }
 
       const [scan] = await db
-        .select({ id: scans.id, createdBy: scans.createdBy })
+        .select({
+          id: scans.id,
+          createdBy: scans.createdBy,
+          status: scans.status,
+          finishedAt: scans.finishedAt,
+          createdAt: scans.createdAt,
+        })
         .from(scans)
         .where(eq(scans.id, params.data.id))
         .limit(1);
@@ -47,8 +63,37 @@ export async function registerScanArtifactRoutes(
         return reply.code(404).send({ error: 'Scan not found' });
       }
 
-      const artifacts = await listScanArtifacts(artifactsRoot(), scan.id);
-      return reply.send({ scanId: scan.id, artifacts });
+      const root = artifactsRoot();
+      const artifacts = await listScanArtifacts(root, scan.id);
+      const retentionDays = artifactRetentionDays();
+      let retentionExpired = false;
+      if (
+        artifacts.length === 0 &&
+        retentionDays > 0 &&
+        scan.status !== 'queued' &&
+        scan.status !== 'running'
+      ) {
+        const refMs = (scan.finishedAt ?? scan.createdAt).getTime();
+        if (Date.now() - refMs >= retentionDays * DAY_MS) {
+          let dirExists = false;
+          try {
+            await stat(join(root, scan.id));
+            dirExists = true;
+          } catch {
+            dirExists = false;
+          }
+          if (!dirExists) {
+            retentionExpired = true;
+          }
+        }
+      }
+
+      return reply.send({
+        scanId: scan.id,
+        artifacts,
+        retentionExpired,
+        retentionDays: retentionDays > 0 ? retentionDays : null,
+      });
     },
   );
 

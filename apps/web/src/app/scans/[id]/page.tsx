@@ -114,6 +114,8 @@ export default function ScanDetailPage() {
   const [artifacts, setArtifacts] = useState<ScanArtifactRecord[]>([]);
   const [artifactsLoading, setArtifactsLoading] = useState(false);
   const [artifactsError, setArtifactsError] = useState<string | null>(null);
+  const [artifactsRetentionExpired, setArtifactsRetentionExpired] = useState(false);
+  const [artifactsRetentionDays, setArtifactsRetentionDays] = useState<number | null>(null);
   const [artifactBusyPath, setArtifactBusyPath] = useState<string | null>(null);
   const [artifactPreview, setArtifactPreview] = useState<ArtifactPreviewState | null>(null);
 
@@ -160,6 +162,8 @@ export default function ScanDetailPage() {
       try {
         const res = await api.listScanArtifacts(scanId);
         setArtifacts(res.artifacts);
+        setArtifactsRetentionExpired(Boolean(res.retentionExpired));
+        setArtifactsRetentionDays(res.retentionDays ?? null);
         setArtifactsError(null);
       } catch (err) {
         setArtifactsError(err instanceof Error ? err.message : 'Failed to load artifacts');
@@ -831,6 +835,11 @@ export default function ScanDetailPage() {
                     <>
                       กำลังสแกน — ไฟล์ artifacts จะทยอยปรากฏทันทีเมื่อแต่ละ Job ที่ประกาศ{' '}
                       <code className="font-mono">artifacts: paths:</code> ทำงานเสร็จ
+                    </>
+                  ) : artifactsRetentionExpired ? (
+                    <>
+                      ไฟล์ artifacts ของการสแกนนี้ถูกลบตามนโยบายเก็บข้อมูล
+                      {artifactsRetentionDays ? ` (เกิน ${artifactsRetentionDays} วัน)` : ''}
                     </>
                   ) : (
                     <>

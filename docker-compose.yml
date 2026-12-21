@@ -86,6 +86,7 @@ services:
       DEFECTDOJO_URL: ${DEFECTDOJO_URL:-}
       DEFECTDOJO_API_TOKEN: ${DEFECTDOJO_API_TOKEN:-}
       ARTIFACTS_DIR: /app/artifacts
+      ARTIFACT_RETENTION_DAYS: ${ARTIFACT_RETENTION_DAYS:-0}
       EGRESS_ALLOWLIST_FILE: /etc/squid/dynamic/allowed-domains.txt
     volumes:
       - scanner_artifacts:/app/artifacts:ro
@@ -120,6 +121,8 @@ services:
       ARTIFACTS_DIR: /app/artifacts
       WORKSPACES_DIR: /app/workspaces
       WORKSPACE_VOLUME_NAME: ${WORKSPACE_VOLUME_NAME:-security_scanner_workspaces}
+      WORKSPACE_ORPHAN_MAX_AGE_HOURS: ${WORKSPACE_ORPHAN_MAX_AGE_HOURS:-6}
+      ARTIFACT_RETENTION_DAYS: ${ARTIFACT_RETENTION_DAYS:-0}
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
       SONARQUBE_PUBLIC_URL: ${SONARQUBE_PUBLIC_URL:-http://localhost:9000}
       DEFECTDOJO_PUBLIC_URL: ${DEFECTDOJO_PUBLIC_URL:-http://localhost:8081}

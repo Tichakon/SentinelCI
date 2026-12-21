@@ -84,6 +84,8 @@ cp .env.example .env
 | `SONARQUBE_PUBLIC_URL` | `http://localhost:9000` | URL ที่ผู้ใช้เปิดดู SonarQube ได้ |
 | `EGRESS_INTERNAL_HOSTS` | ว่าง | ชื่อ host ภายในองค์กร (IP วง Private) ที่งานสแกนเข้าถึงได้บนพอร์ต `80`/`443` คั่นด้วยจุลภาค รับเฉพาะชื่อเต็ม (ไม่รับ IP และ wildcard) เช่น SonarQube หรือ Registry ภายใน **งานสแกนทุกงานเข้าถึง host เหล่านี้ได้** ใส่เท่าที่จำเป็น (DefectDojo ไม่ต้องใส่) แก้แล้วให้รัน `docker compose up -d egress-proxy` ถ้า IP ของ host อยู่ในช่วงเดียวกับ Docker network (เช่น `172.18.0.0/16`) ต้องตั้ง `default-address-pools` ใน `daemon.json` |
 | `WORKER_CONCURRENCY` | `2` | จำนวนงานสแกนที่รันพร้อมกันต่อ worker ปรับตาม CPU/RAM |
+| `WORKSPACE_ORPHAN_MAX_AGE_HOURS` | `6` | อายุขั้นต่ำ (ชั่วโมง) ของโฟลเดอร์ `scanner-ws-*` ที่ค้างก่อนถูก worker กวาดทิ้งในรอบรายชั่วโมง (ตอน worker เริ่มระบบจะกวาดทันทีเฉพาะสแกนที่ไม่ได้อยู่สถานะ `running`/`queued`) |
+| `ARTIFACT_RETENTION_DAYS` | `0` | จำนวนวันเก็บไฟล์ Artifacts ใต้ `/app/artifacts/<scanId>/` (`0` = ไม่ลบอัตโนมัติ); เมื่อเปิดใช้งาน ระบบจะ **ไม่ลบ** ผลสแกนล่าสุดที่สำเร็จของแต่ละโปรเจกต์ และไม่ลบงานที่กำลังรันอยู่ |
 | `JOB_NETWORK_NAME` | `security_scanner_jobs` | ชื่อ Docker network ที่ Job Container ใช้ (แยกออกจาก `scanner_internal` ที่มี `docker-proxy`/DB/Redis) ต้องเป็น `<ชื่อโปรเจกต์>_scanner_jobs` |
 | `WORKSPACE_VOLUME_NAME` | `security_scanner_workspaces` | ชื่อ Docker volume ของ workspace ต้องเป็น `<ชื่อโปรเจกต์>_scanner_workspaces` |
 | `DD_*`, `DEFECTDOJO_PORT` | ค่าทดสอบ | ใช้เฉพาะ profile `dev-dojo` |
@@ -212,6 +214,19 @@ docker compose exec -T postgres pg_dump -U scanner gitlab_ci_scanner > backup-$(
 ```
 
 (ปรับชื่อผู้ใช้และชื่อฐานข้อมูลให้ตรงกับ `.env`)
+
+### การดูแลพื้นที่ดิสก์และล้าง Docker Image / Build Cache เก่า
+
+- **Workspace กำพร้า (`scanner_workspaces`):** `worker` จะกวาดโฟลเดอร์ `scanner-ws-*` ที่ค้างจากการล้ม/รีสตาร์ตกลางสแกนโดยอัตโนมัติตอนเริ่มระบบและทุก 1 ชั่วโมง (ควบคุมอายุผ่าน `WORKSPACE_ORPHAN_MAX_AGE_HOURS` ค่าเริ่มต้น `6` ชั่วโมง) โดยไม่แตะงานที่กำลัง `running`/`queued`
+- **อายุของ Artifacts (`scanner_artifacts`):** หากต้องการจำกัดพื้นที่เก็บรายงาน ให้ตั้ง `ARTIFACT_RETENTION_DAYS` ใน `.env` (เช่น `30` หรือ `90` วัน) แล้วรัน `docker compose up -d api worker` — ระบบจะคงไฟล์ของ **ผลสแกนล่าสุดที่สำเร็จของแต่ละโปรเจกต์** ไว้เสมอ และหน้าเว็บจะแสดงข้อความแจ้งว่าไฟล์ถูกลบตามนโยบายเก็บข้อมูลแทน error
+- **Docker Image และ Build Cache เก่า:** เพื่อไม่เปิดสิทธิ์เพิ่มให้ `docker-proxy` แนะนำให้ผู้ดูแลเซิร์ฟเวอร์ตั้ง `cron` บน Host ล้าง image และ build cache ที่ไม่ได้ใช้เป็นประจำ (เช่น ทุกวันอาทิตย์ 03:00 น.)
+
+```cron
+# ล้าง Docker image และ build cache ที่ไม่ได้ใช้งานเกิน 7 วัน (168 ชั่วโมง)
+0 3 * * 0 /usr/bin/docker image prune -af --filter "until=168h" >/dev/null 2>&1 && /usr/bin/docker builder prune -af --filter "until=168h" >/dev/null 2>&1
+```
+
+ตรวจพื้นที่ที่ Docker ใช้งานได้ด้วยคำสั่ง `docker system df`
 
 ---
 
