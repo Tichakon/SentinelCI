@@ -7,6 +7,7 @@ import {
   api,
   ApiError,
   type CredentialRecord,
+  type ProjectGroupRecord,
   type ProjectRecord,
   type ScanRecord,
   type TemplateRecord,
@@ -42,6 +43,7 @@ export default function ProjectDetailPage() {
   const [scans, setScans] = useState<ScanRecord[]>([]);
   const [credentials, setCredentials] = useState<CredentialRecord[]>([]);
   const [templates, setTemplates] = useState<TemplateRecord[]>([]);
+  const [groups, setGroups] = useState<ProjectGroupRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
@@ -51,15 +53,17 @@ export default function ProjectDetailPage() {
     setLoading(true);
     setError(null);
     try {
-      const [detailRes, credRes, tmplRes] = await Promise.all([
+      const [detailRes, credRes, tmplRes, groupRes] = await Promise.all([
         api.getProject(projectId),
         api.listCredentials(),
         api.listTemplates(),
+        api.listProjectGroups(),
       ]);
       setProject(detailRes.project);
       setScans(detailRes.scans);
       setCredentials(credRes.credentials);
       setTemplates(tmplRes.templates);
+      setGroups(groupRes.groups);
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) {
         setError('ไม่พบโปรเจกต์ที่ต้องการ');
@@ -267,6 +271,7 @@ export default function ProjectDetailPage() {
             editingProject={project}
             credentials={credentials}
             templates={templates}
+            groups={groups}
             onClose={() => setModalOpen(false)}
             onSaved={() => void loadData()}
           />
