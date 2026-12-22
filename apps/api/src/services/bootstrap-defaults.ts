@@ -259,6 +259,17 @@ sonarqube-export:
               f"<td>{html.escape(str(i.get('component','')))}:{html.escape(str(i.get('line','')))}</td>"
               f"<td>{html.escape(str(i.get('message','')))}</td></tr>"
           )
+      # Security Hotspots: เรียงตามความน่าจะเป็น (HIGH ก่อน) แล้วแสดงเป็นตารางแยกใต้ตาราง Issues
+      prob_rank = {"HIGH": 0, "MEDIUM": 1, "LOW": 2}
+      hotspot_rows = []
+      for h in sorted(hotspots, key=lambda x: prob_rank.get(str(x.get("vulnerabilityProbability", "")).upper(), 3)):
+          hotspot_rows.append(
+              f"<tr><td>{html.escape(str(h.get('vulnerabilityProbability','')))}</td>"
+              f"<td>{html.escape(str(h.get('securityCategory','')))}</td>"
+              f"<td>{html.escape(str(h.get('ruleKey','')))}</td>"
+              f"<td>{html.escape(str(h.get('component','')))}:{html.escape(str(h.get('line','')))}</td>"
+              f"<td>{html.escape(str(h.get('message','')))}</td></tr>"
+          )
       html_doc = (
           "<!doctype html><meta charset='utf-8'><title>SonarQube Report</title>"
           f"<h1>SonarQube Report: {html.escape(project_key)}</h1>"
@@ -267,6 +278,10 @@ sonarqube-export:
           "<table border='1' cellspacing='0' cellpadding='6'>"
           "<thead><tr><th>Severity</th><th>Type</th><th>Rule</th><th>Location</th><th>Message</th></tr></thead>"
           f"<tbody>{''.join(rows)}</tbody></table>"
+          f"<h2>Security Hotspots ({len(hotspots)})</h2>"
+          "<table border='1' cellspacing='0' cellpadding='6'>"
+          "<thead><tr><th>Probability</th><th>Category</th><th>Rule</th><th>Location</th><th>Message</th></tr></thead>"
+          f"<tbody>{''.join(hotspot_rows)}</tbody></table>"
       )
       with open("sonarqube-report.html", "w", encoding="utf-8") as f:
           f.write(html_doc)
