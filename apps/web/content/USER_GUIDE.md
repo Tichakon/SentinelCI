@@ -427,5 +427,6 @@ sonarqube-export:
 | **REJECTED (Policy Violation)** | Docker Image ใน Template ไม่อยู่ใน Image Allowlist หรือใช้ `docker:dind` | เปลี่ยนไปใช้ Image ที่อนุมัติแล้ว หรือแจ้ง Admin เพิ่ม Image ในหน้า `/settings` |
 | **Clone ล้มเหลว** | URL ผิด, Branch ไม่มีอยู่จริง หรือ Private Repo ไม่ได้เลือก Credential | ตรวจสอบ URL/Branch และเลือก Git Credential ให้ถูกต้อง |
 | **Clone ล้มเหลวด้วย `Filename too long`** | มีไฟล์ใน Repo ที่ชื่อยาวเกิน 255 ไบต์ (ชื่อภาษาไทยยาว ๆ จาก Windows) | เพิ่มไฟล์/โฟลเดอร์นั้นในช่อง **Ignore paths** ของหน้า New Scan หรือของโปรเจกต์ (ไฟล์ที่ข้ามจะไม่ถูกสแกน) หรือให้เจ้าของ Repo ตั้งชื่อไฟล์ให้สั้นลง |
+| **สแกนขึ้น `failed` พร้อมข้อความ `Scan interrupted by worker restart`** | Worker ถูก restart ระหว่างที่สแกนกำลังรัน (เช่น อัปเดตหรือ rebuild ระบบ) ระบบ **จะไม่รันสแกนนั้นซ้ำให้เอง** เพื่อไม่ให้สแกนที่ถูกรายงานว่าล้มเหลวกลับมารันเองโดยผู้ใช้ไม่ทราบ | สร้างสแกนใหม่ที่หน้า New Scan ควรรอให้สแกนที่กำลังรันจบก่อน restart ระบบ |
 | **Job ขึ้น TIMED_OUT** | งานสแกนใช้เวลานานเกินกำหนด Timeout | ลดขอบเขตการสแกน หรือแจ้ง Admin ปรับเพดาน Timeout ใน `/settings` |
 | **ไม่พบ Findings ใน Report Summary** | Job ไม่ได้ประกาศ `artifacts.paths` หรือรูปแบบไฟล์ไม่ใช่ SARIF/JSON มาตรฐาน | ตรวจสอบ `artifacts.paths` ใน `.gitlab-ci.yml` ให้ชี้ไปที่ไฟล์ผลลัพธ์ (เช่น `semgrep.sarif`) |

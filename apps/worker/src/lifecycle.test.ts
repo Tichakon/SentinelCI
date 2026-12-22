@@ -6,8 +6,10 @@ import {
   finalizeScanIfNotCancelled,
   insertScanFindingsInBatches,
   parseCancelMessage,
+  isScanStartable,
   recoverStaleRunningScans,
   resetScanJobsForRun,
+  startScanIfQueued,
   SCAN_FINDINGS_BATCH_SIZE,
 } from './lifecycle.js';
 
@@ -213,5 +215,44 @@ describe('ActiveScanRegistry & parseCancelMessage', () => {
     expect(parseCancelMessage(JSON.stringify({ scanId: 'abc-123' }))).toBe('abc-123');
     expect(parseCancelMessage('not-json')).toBeNull();
     expect(parseCancelMessage(JSON.stringify({}))).toBeNull();
+  });
+});
+
+describe('isScanStartable (no automatic re-run after worker restart)', () => {
+  it('only a freshly queued scan may be started by a queue delivery', () => {
+    expect(isScanStartable('queued')).toBe(true);
+  });
+
+  it.each(['running', 'failed', 'completed', 'cancelled', 'unknown'])(
+    'does not start a scan whose status is %s (e.g. redelivered stalled job after restart recovery)',
+    (status) => {
+      expect(isScanStartable(status)).toBe(false);
+    },
+  );
+});
+
+describe('startScanIfQueued', () => {
+  it('returns true when the queued scan was moved to running', async () => {
+    const fakeDb = {
+      update: () => ({
+        set: () => ({
+          where: () => ({ returning: async () => [{ id: 'scan-1' }] }),
+        }),
+      }),
+    } as unknown as Database;
+
+    await expect(startScanIfQueued(fakeDb, 'scan-1')).resolves.toBe(true);
+  });
+
+  it('returns false when no queued row matched (already failed by restart recovery, running, or cancelled)', async () => {
+    const fakeDb = {
+      update: () => ({
+        set: () => ({
+          where: () => ({ returning: async () => [] }),
+        }),
+      }),
+    } as unknown as Database;
+
+    await expect(startScanIfQueued(fakeDb, 'scan-2')).resolves.toBe(false);
   });
 });
