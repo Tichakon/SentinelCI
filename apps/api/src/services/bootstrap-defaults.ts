@@ -183,12 +183,16 @@ sonarqube-export:
           except (TypeError, ValueError):
               return 0
 
-      expected_issues = sum(to_int(measure_map.get(k)) for k in ("bugs", "vulnerabilities", "code_smells"))
+      # Code Smells เป็นเรื่องคุณภาพโค้ด และมักมีจำนวนมากจนชนเพดาน 10,000 ของ SonarQube จึงข้ามเป็นค่าเริ่มต้น
+      # เปิดได้ด้วย SONAR_INCLUDE_CODE_SMELLS=true
+      include_smells = os.environ.get("SONAR_INCLUDE_CODE_SMELLS", "false").strip().lower() in ("1", "true", "yes")
+      issue_types = ("BUG", "VULNERABILITY", "CODE_SMELL") if include_smells else ("BUG", "VULNERABILITY")
+      expected_issues = sum(to_int(measure_map.get(k)) for k in (("bugs", "vulnerabilities", "code_smells") if include_smells else ("bugs", "vulnerabilities")))
       expected_hotspots = to_int(measure_map.get("security_hotspots"))
 
       # 3) รอให้ดัชนีค้นหา (Elasticsearch) ตามทัน Measures — โปรเจกต์ใหญ่ CE จบแล้วแต่ /api/issues/search ยังคืนค่าว่างได้
       def issue_total():
-          return fetch_json(f"/api/issues/search?components={q_key}&resolved=false&ps=1").get("paging", {}).get("total", 0)
+          return fetch_json(f"/api/issues/search?components={q_key}&resolved=false&types={','.join(issue_types)}&ps=1").get("paging", {}).get("total", 0)
 
       def hotspot_total():
           return fetch_json(f"/api/hotspots/search?project={q_key}&status=TO_REVIEW&ps=1").get("paging", {}).get("total", 0)
@@ -208,7 +212,7 @@ sonarqube-export:
       # 4) ดึงเฉพาะ Issue ที่ยังไม่ถูกแก้ (resolved=false) แยกตาม severity x type เพื่อเลี่ยงเพดาน 10,000 ผลลัพธ์ของ SonarQube
       issues, seen_keys = [], set()
       for sev in ("BLOCKER", "CRITICAL", "MAJOR", "MINOR", "INFO"):
-          for typ in ("BUG", "VULNERABILITY", "CODE_SMELL"):
+          for typ in issue_types:
               page = 1
               while page <= 20:
                   data = fetch_json(f"/api/issues/search?components={q_key}&resolved=false&severities={sev}&types={typ}&ps=500&p={page}")
@@ -233,7 +237,7 @@ sonarqube-export:
           if not batch or page * 500 >= data.get("paging", {}).get("total", 0):
               break
           page += 1
-      print(f"SonarQube reports {expected_issues} open issues / {expected_hotspots} hotspots; exported {len(issues)} / {len(hotspots)}")
+      print(f"SonarQube reports {expected_issues} open issues (types: {','.join(issue_types)}) / {expected_hotspots} hotspots; exported {len(issues)} / {len(hotspots)}")
 
       payload = {
           "projectKey": project_key,
