@@ -18,7 +18,7 @@ const SKIP_DIRS = new Set([
 ]);
 
 const MAX_DEPTH = 4;
-const MAX_FILES = 60;
+const MAX_FILES = 150;
 const MAX_FILE_BYTES = 256 * 1024;
 
 function isEolCandidateFilename(filename: string): boolean {
@@ -34,6 +34,9 @@ function isEolCandidateFilename(filename: string): boolean {
     lower === 'go.mod' ||
     lower === 'composer.json' ||
     lower === 'pom.xml' ||
+    lower === 'global.json' ||
+    lower === 'directory.build.props' ||
+    /\.(cs|fs|vb)proj$/.test(lower) ||
     lower === '.ruby-version' ||
     lower === 'gemfile' ||
     lower === 'dockerfile'

@@ -29,6 +29,8 @@ const PRODUCTS = [
   // Java
   { key: 'java', apiSlug: 'eclipse-temurin', displayName: 'Java (OpenJDK/Temurin)' },
   { key: 'spring-boot', apiSlug: 'spring-boot', displayName: 'Spring Boot' },
+  // .NET (.NET Core / .NET 5+)
+  { key: 'dotnet', apiSlug: 'dotnet', displayName: '.NET' },
   // Ruby
   { key: 'ruby', apiSlug: 'ruby', displayName: 'Ruby' },
   { key: 'rails', apiSlug: 'rails', displayName: 'Ruby on Rails' },

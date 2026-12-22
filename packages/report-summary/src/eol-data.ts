@@ -13,7 +13,7 @@ export interface EolProductSnapshot {
   cycles: Record<string, EolCycleInfo>;
 }
 
-export const EOL_SNAPSHOT_DATE = '2026-12-21';
+export const EOL_SNAPSHOT_DATE = '2026-12-22';
 
 export const EOL_SNAPSHOT: Record<string, EolProductSnapshot> = {
   "nodejs": {
@@ -187,7 +187,7 @@ export const EOL_SNAPSHOT: Record<string, EolProductSnapshot> = {
     "displayName": "Vue.js",
     "cycles": {
       "1": {
-        "eol": null
+        "eol": true
       },
       "3.5": {
         "eol": null
@@ -992,6 +992,53 @@ export const EOL_SNAPSHOT: Record<string, EolProductSnapshot> = {
       }
     }
   },
+  "dotnet": {
+    "displayName": ".NET",
+    "cycles": {
+      "5": {
+        "eol": "2022-05-10"
+      },
+      "6": {
+        "eol": "2024-11-12"
+      },
+      "7": {
+        "eol": "2024-05-14"
+      },
+      "8": {
+        "eol": "2026-11-10"
+      },
+      "9": {
+        "eol": "2026-11-10"
+      },
+      "10": {
+        "eol": "2028-11-14"
+      },
+      "11": {
+        "eol": "2028-11-14"
+      },
+      "3.1": {
+        "eol": "2022-12-13"
+      },
+      "3.0": {
+        "eol": "2020-03-03"
+      },
+      "2.2": {
+        "eol": "2019-12-23"
+      },
+      "2.1": {
+        "eol": "2021-08-21"
+      },
+      "2.0": {
+        "eol": "2018-10-01"
+      },
+      "1.1": {
+        "eol": "2019-06-27"
+      },
+      "1.0": {
+        "eol": "2019-06-27"
+      }
+    }
+  },
   "ruby": {
     "displayName": "Ruby",
     "cycles": {
@@ -1554,13 +1601,13 @@ export const EOL_SNAPSHOT: Record<string, EolProductSnapshot> = {
         "eol": "2003-03-01"
       },
       "6.2": {
-        "eol": null
+        "eol": true
       },
       "6.1": {
-        "eol": null
+        "eol": true
       },
       "6.0": {
-        "eol": null
+        "eol": true
       }
     }
   },
