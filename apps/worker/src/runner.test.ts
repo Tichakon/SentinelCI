@@ -9,13 +9,27 @@ import { buildShellScript, runJobContainer } from './runner.js';
  * is killed on timeout, but `container.wait()` never settles, so the worker
  * never finalizes the job (it stays `running` forever).
  */
-function fakeDocker(options: { waitNeverResolves: boolean }) {
+function fakeDocker(options: {
+  waitNeverResolves: boolean;
+  /** Successive container.inspect() results; the last one repeats. */
+  inspectStates?: Array<{ Running: boolean; ExitCode?: number }>;
+}) {
+  const states = options.inspectStates ?? [];
+  let inspectCall = 0;
   const container = {
     attach: vi.fn(async () => new PassThrough()),
     start: vi.fn(async () => undefined),
     stop: vi.fn(async () => undefined),
     kill: vi.fn(async () => undefined),
     remove: vi.fn(async () => undefined),
+    inspect: vi.fn(async () => {
+      if (states.length === 0) {
+        return { State: { Running: true } };
+      }
+      const state = states[Math.min(inspectCall, states.length - 1)];
+      inspectCall += 1;
+      return { State: state };
+    }),
     wait: vi.fn(() =>
       options.waitNeverResolves
         ? new Promise<never>(() => undefined)
@@ -73,6 +87,30 @@ describe('runJobContainer timeout handling', () => {
     await vi.advanceTimersByTimeAsync(1_000);
 
     await expect(pending).resolves.toMatchObject({ timedOut: false, exitCode: 0 });
+  });
+});
+
+describe('runJobContainer exit detection when container.wait() hangs', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('detects the real exit code by polling inspect() even if wait() never settles (docker-proxy 10m idle cutoff)', async () => {
+    const { docker } = fakeDocker({
+      waitNeverResolves: true,
+      inspectStates: [{ Running: true }, { Running: true }, { Running: false, ExitCode: 3 }],
+    });
+
+    const pending = runJobContainer({ ...baseOptions, docker, timeoutSec: 3600, exitPollMs: 1000 });
+    for (let i = 0; i < 10; i += 1) {
+      await vi.advanceTimersByTimeAsync(1_000);
+    }
+
+    await expect(pending).resolves.toMatchObject({ timedOut: false, cancelled: false, exitCode: 3 });
   });
 });
 
