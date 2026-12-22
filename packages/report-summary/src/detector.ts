@@ -89,6 +89,9 @@ interface SonarQubeIssueItem {
   line?: unknown;
   message?: unknown;
   type?: unknown;
+  status?: unknown;
+  issueStatus?: unknown;
+  resolution?: unknown;
 }
 
 interface SonarQubeHotspotItem {
@@ -98,6 +101,8 @@ interface SonarQubeHotspotItem {
   message?: unknown;
   vulnerabilityProbability?: unknown;
   securityCategory?: unknown;
+  status?: unknown;
+  resolution?: unknown;
 }
 
 interface SonarQubeIssuesReport {
@@ -683,6 +688,25 @@ function buildSonarQubeDojoFinding(input: {
   return finding;
 }
 
+const SONAR_CLOSED_STATUSES = new Set(['CLOSED', 'RESOLVED', 'FIXED', 'FALSE_POSITIVE', 'ACCEPTED', 'WONTFIX']);
+
+/**
+ * SonarQube keeps fixed / resolved issues on the same project key after a re-scan
+ * (status CLOSED/RESOLVED, resolution FIXED/REMOVED/FALSE-POSITIVE...). They must not
+ * be reported as open findings. Reviewed hotspots (status REVIEWED) are skipped as well.
+ */
+function isSonarItemClosed(item: {
+  status?: unknown;
+  issueStatus?: unknown;
+  resolution?: unknown;
+}): boolean {
+  const upper = (v: unknown): string => (typeof v === 'string' ? v.trim().toUpperCase() : '');
+  if (upper(item.resolution)) return true;
+  if (SONAR_CLOSED_STATUSES.has(upper(item.status))) return true;
+  if (upper(item.status) === 'REVIEWED') return true;
+  return SONAR_CLOSED_STATUSES.has(upper(item.issueStatus));
+}
+
 function parseSonarQubeIssuesReport(
   parsed: SonarQubeIssuesReport,
 ): ParsedReportSummary {
@@ -697,7 +721,7 @@ function parseSonarQubeIssuesReport(
   const dojoFindings: DojoGenericFinding[] = [];
 
   for (const item of issues) {
-    if (!isRecord(item) || typeof item.rule !== 'string') {
+    if (!isRecord(item) || typeof item.rule !== 'string' || isSonarItemClosed(item)) {
       continue;
     }
     const message =
@@ -743,7 +767,7 @@ function parseSonarQubeIssuesReport(
   }
 
   for (const hs of hotspots) {
-    if (!isRecord(hs)) {
+    if (!isRecord(hs) || isSonarItemClosed(hs)) {
       continue;
     }
     const message =

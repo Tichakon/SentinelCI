@@ -666,4 +666,58 @@ describe('parseReportAuto', () => {
     expect(parseReportAuto(JSON.stringify({ foo: 'bar', items: [1, 2, 3] }))).toBeNull();
     expect(parseReportAuto(JSON.stringify([{ unrelated: true }]))).toBeNull();
   });
+
+  it('skips SonarQube issues and hotspots that are already fixed or resolved (re-scan of the same branch)', () => {
+    const issue = (key: string, extra: Record<string, unknown>) => ({
+      key,
+      rule: 'csharpsquid:S1',
+      severity: 'MAJOR',
+      component: 'proj:src/a.cs',
+      line: 1,
+      message: key,
+      type: 'CODE_SMELL',
+      ...extra,
+    });
+    const sonarReport = {
+      projectKey: 'proj-main',
+      issues: [
+        issue('open', { status: 'OPEN', issueStatus: 'OPEN' }),
+        issue('confirmed', { status: 'CONFIRMED', issueStatus: 'CONFIRMED' }),
+        issue('reopened', { status: 'REOPENED' }),
+        issue('no-status-fields', {}),
+        issue('closed', { status: 'CLOSED', resolution: 'FIXED' }),
+        issue('resolved', { status: 'RESOLVED', resolution: 'WONTFIX' }),
+        issue('fixed-new-model', { issueStatus: 'FIXED' }),
+        issue('false-positive', { issueStatus: 'FALSE_POSITIVE' }),
+        issue('accepted', { issueStatus: 'ACCEPTED' }),
+        issue('removed', { resolution: 'REMOVED' }),
+      ],
+      hotspots: [
+        {
+          key: 'hs-open',
+          component: 'proj:src/a.cs',
+          line: 2,
+          message: 'hs-open',
+          vulnerabilityProbability: 'HIGH',
+          securityCategory: 'sql-injection',
+          status: 'TO_REVIEW',
+        },
+        {
+          key: 'hs-reviewed',
+          component: 'proj:src/a.cs',
+          line: 3,
+          message: 'hs-reviewed',
+          vulnerabilityProbability: 'HIGH',
+          securityCategory: 'sql-injection',
+          status: 'REVIEWED',
+          resolution: 'SAFE',
+        },
+      ],
+    };
+
+    const summary = parseReportAuto(JSON.stringify(sonarReport), 'sonarqube-issues.json');
+    const titles = (summary?.findings ?? []).map((f) => f.title).sort();
+    expect(titles).toEqual(['confirmed', 'hs-open', 'no-status-fields', 'open', 'reopened']);
+    expect(summary?.counts.total).toBe(5);
+  });
 });
