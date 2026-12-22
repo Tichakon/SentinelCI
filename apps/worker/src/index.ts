@@ -53,7 +53,9 @@ import {
   finalizeScanIfNotCancelled,
   insertScanFindingsInBatches,
   parseCancelMessage,
+  isScanStartable,
   recoverStaleRunningScans,
+  startScanIfQueued,
   resetScanJobsForRun,
   SCAN_CANCEL_CHANNEL,
 } from './lifecycle.js';
@@ -360,11 +362,15 @@ async function handleRunScan(
     return;
   }
 
-  const started = await finalizeScanIfNotCancelled(db, scanId, {
-    status: 'running',
-    startedAt: new Date(),
-    errorMessage: null,
-  });
+  if (!isScanStartable(scan.status)) {
+    console.warn(
+      `[worker] Skipping scan ${scanId}: status is "${scan.status}" (not queued). ` +
+        'A redelivered job after a worker restart does not re-run an interrupted scan.',
+    );
+    return;
+  }
+
+  const started = await startScanIfQueued(db, scanId);
   if (!started) {
     return;
   }

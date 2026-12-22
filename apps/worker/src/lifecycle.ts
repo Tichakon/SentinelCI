@@ -97,6 +97,28 @@ export async function finalizeScanIfNotCancelled(
   return updated.length > 0;
 }
 
+/**
+ * A queue delivery may only start a scan that is still `queued`.
+ *
+ * After a worker restart, `recoverStaleRunningScans` marks interrupted scans as
+ * `failed`, but BullMQ re-delivers the stalled job. Starting it again would silently
+ * resurrect a scan that was reported as interrupted (users must start a new scan).
+ */
+export function isScanStartable(status: string): boolean {
+  return status === 'queued';
+}
+
+/** Atomically moves a `queued` scan to `running`. Returns false if it was not queued. */
+export async function startScanIfQueued(db: Database, scanId: string): Promise<boolean> {
+  const updated = await db
+    .update(scans)
+    .set({ status: 'running', startedAt: new Date(), errorMessage: null })
+    .where(and(eq(scans.id, scanId), eq(scans.status, 'queued')))
+    .returning({ id: scans.id });
+
+  return updated.length > 0;
+}
+
 export interface JobSeed {
   name: string;
   stage: string;
