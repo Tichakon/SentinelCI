@@ -135,7 +135,7 @@ sonarqube-export:
   script:
     - |
       python3 - <<'PY'
-      import base64, html, json, os, re, time, urllib.parse, urllib.request
+      import base64, html, json, os, re, sys, time, urllib.parse, urllib.request
 
       host = os.environ.get("SONAR_HOST_URL", "http://sonarqube:9000").rstrip("/")
       token = os.environ["SONAR_TOKEN"]
@@ -171,20 +171,69 @@ sonarqube-export:
                   raise SystemExit(f"SonarQube CE task ended with status: {status}")
               time.sleep(2)
 
-      # 2) ดึง Issues ทุกหน้า, Hotspots, Measures และ Quality Gate
+      # 2) อ่าน Measures และ Quality Gate ก่อน เพื่อใช้เป็นจำนวนที่คาดหวัง (Measures พร้อมก่อนดัชนีค้นหา Issue)
       q_key = urllib.parse.quote(project_key)
-      issues, page = [], 1
-      while True:
-          data = fetch_json(f"/api/issues/search?components={q_key}&ps=500&p={page}")
-          batch = data.get("issues", [])
-          issues.extend(batch)
-          if len(issues) >= data.get("paging", {}).get("total", 0) or not batch:
-              break
-          page += 1
-
-      hotspots = fetch_json(f"/api/hotspots/search?project={q_key}&ps=500").get("hotspots", [])
       measures = fetch_json(f"/api/measures/component?component={q_key}&metricKeys=bugs,vulnerabilities,code_smells,security_hotspots,coverage,duplicated_lines_density")
       qgate = fetch_json(f"/api/qualitygates/project_status?projectKey={q_key}").get("projectStatus", {})
+      measure_map = {m.get("metric"): m.get("value") for m in measures.get("component", {}).get("measures", [])}
+
+      def to_int(value):
+          try:
+              return int(float(value))
+          except (TypeError, ValueError):
+              return 0
+
+      expected_issues = sum(to_int(measure_map.get(k)) for k in ("bugs", "vulnerabilities", "code_smells"))
+      expected_hotspots = to_int(measure_map.get("security_hotspots"))
+
+      # 3) รอให้ดัชนีค้นหา (Elasticsearch) ตามทัน Measures — โปรเจกต์ใหญ่ CE จบแล้วแต่ /api/issues/search ยังคืนค่าว่างได้
+      def issue_total():
+          return fetch_json(f"/api/issues/search?components={q_key}&resolved=false&ps=1").get("paging", {}).get("total", 0)
+
+      def hotspot_total():
+          return fetch_json(f"/api/hotspots/search?project={q_key}&status=TO_REVIEW&ps=1").get("paging", {}).get("total", 0)
+
+      index_wait_sec = int(os.environ.get("SONAR_INDEX_WAIT_SEC", "600"))
+      deadline = time.time() + index_wait_sec
+      while True:
+          got_issues, got_hotspots = issue_total(), hotspot_total()
+          if got_issues >= expected_issues and got_hotspots >= expected_hotspots:
+              break
+          if time.time() >= deadline:
+              print(f"WARNING: index not caught up after {index_wait_sec}s (issues {got_issues}/{expected_issues}, hotspots {got_hotspots}/{expected_hotspots}); exporting what is available", file=sys.stderr)
+              break
+          print(f"Waiting for SonarQube index: issues {got_issues}/{expected_issues}, hotspots {got_hotspots}/{expected_hotspots}")
+          time.sleep(15)
+
+      # 4) ดึงเฉพาะ Issue ที่ยังไม่ถูกแก้ (resolved=false) แยกตาม severity x type เพื่อเลี่ยงเพดาน 10,000 ผลลัพธ์ของ SonarQube
+      issues, seen_keys = [], set()
+      for sev in ("BLOCKER", "CRITICAL", "MAJOR", "MINOR", "INFO"):
+          for typ in ("BUG", "VULNERABILITY", "CODE_SMELL"):
+              page = 1
+              while page <= 20:
+                  data = fetch_json(f"/api/issues/search?components={q_key}&resolved=false&severities={sev}&types={typ}&ps=500&p={page}")
+                  batch = data.get("issues", [])
+                  for item in batch:
+                      if item.get("key") not in seen_keys:
+                          seen_keys.add(item.get("key"))
+                          issues.append(item)
+                  total = data.get("paging", {}).get("total", 0)
+                  if not batch or page * 500 >= total:
+                      break
+                  page += 1
+              if page >= 20 and total > 10000:
+                  print(f"WARNING: {sev}/{typ} has {total} issues; SonarQube returns at most 10000 per query, the rest are not exported", file=sys.stderr)
+
+      # 5) ดึง Security Hotspots ที่ยังรอ Review ทุกหน้า
+      hotspots, page = [], 1
+      while page <= 20:
+          data = fetch_json(f"/api/hotspots/search?project={q_key}&status=TO_REVIEW&ps=500&p={page}")
+          batch = data.get("hotspots", [])
+          hotspots.extend(batch)
+          if not batch or page * 500 >= data.get("paging", {}).get("total", 0):
+              break
+          page += 1
+      print(f"SonarQube reports {expected_issues} open issues / {expected_hotspots} hotspots; exported {len(issues)} / {len(hotspots)}")
 
       payload = {
           "projectKey": project_key,
