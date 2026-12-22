@@ -31,6 +31,8 @@ export interface RunJobContainerOptions {
   secretsToMask?: string[];
   redisPub?: Redis;
   abortSignal?: AbortSignal;
+  /** Fallback poll interval for container exit detection (default 3000ms). */
+  exitPollMs?: number;
 }
 
 export interface RunJobContainerResult {
@@ -126,6 +128,28 @@ async function ensureImagePresent(docker: Docker, image: string): Promise<void> 
       }
     });
   });
+}
+
+async function pollContainerExit(
+  container: Docker.Container,
+  intervalMs: number,
+  isStopped: () => boolean,
+): Promise<{ StatusCode?: number }> {
+  while (!isStopped()) {
+    await new Promise<void>((resolve) => setTimeout(resolve, intervalMs));
+    if (isStopped()) {
+      break;
+    }
+    try {
+      const info = await container.inspect();
+      if (info?.State && info.State.Running === false) {
+        return { StatusCode: info.State.ExitCode ?? 1 };
+      }
+    } catch {
+      // Transient proxy error or container already removed: keep polling (wait() or the timeout decides).
+    }
+  }
+  return {};
 }
 
 export async function runJobContainer(
@@ -245,6 +269,7 @@ export async function runJobContainer(
   let truncated = false;
   let timedOut = false;
   let cancelled = false;
+  let stopPolling = false;
   let timeoutHandle: NodeJS.Timeout | undefined;
   let graceHandle: NodeJS.Timeout | undefined;
   let onAbort: (() => void) | undefined;
@@ -363,7 +388,12 @@ export async function runJobContainer(
 
     const waitPromise = container.wait() as Promise<{ StatusCode?: number }>;
     waitPromise.catch(() => undefined);
-    const waitResult = await Promise.race([waitPromise, forcedExit]);
+    // wait() is one long HTTP request; docker-proxy (haproxy) drops idle connections
+    // after ~10 min so it can hang on long jobs. Poll inspect() as a fallback.
+    const pollPromise = pollContainerExit(container, options.exitPollMs ?? 3000, () => stopPolling);
+    pollPromise.catch(() => undefined);
+    const waitResult = await Promise.race([waitPromise, pollPromise, forcedExit]);
+    stopPolling = true;
     const exitCode = cancelled
       ? 130
       : timedOut
