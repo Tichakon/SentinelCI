@@ -20,6 +20,7 @@ const PRODUCT_TO_ENDOFLIFE_SLUG: Record<string, string> = {
   java: 'eclipse-temurin',
   'spring-boot': 'spring-boot',
   ruby: 'ruby',
+  dotnet: 'dotnet',
   rails: 'rails',
   alpine: 'alpine',
   debian: 'debian',

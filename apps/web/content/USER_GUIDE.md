@@ -342,7 +342,8 @@ sonarqube-export:
   - **PHP:** `composer.json` (`php`, `laravel/framework`, `symfony/framework-bundle`)
   - **Java:** `pom.xml` (`java.version`, `spring-boot-starter-parent`)
   - **Ruby:** `.ruby-version`, `Gemfile` (`ruby`, `rails`)
-  - **Docker Base Image:** `Dockerfile*` (`FROM <image>:<tag>`) และ `docker-compose*.yml` (`image: <image>:<tag>`) เช่น `node`, `python`, `golang`, `php`, `ruby`, `eclipse-temurin`, `alpine`, `debian`, `ubuntu`, `postgres`, `mysql`, `mariadb`, `mongo`, `redis`, `nginx`
+  - **.NET:** `*.csproj` / `*.fsproj` / `*.vbproj` และ `Directory.Build.props` (`<TargetFramework>` / `<TargetFrameworks>` เช่น `net8.0`, `net6.0-windows`, `netcoreapp3.1`), `global.json` (`sdk.version`) — แสดง 1 แถวต่อ 1 เวอร์ชัน .NET (ข้าม `netstandard` และ .NET Framework เช่น `net48` ที่ยังไม่มีข้อมูลวงจรชีวิตในระบบ)
+  - **Docker Base Image:** `Dockerfile*` (`FROM <image>:<tag>`) และ `docker-compose*.yml` (`image: <image>:<tag>`) เช่น `node`, `python`, `golang`, `php`, `ruby`, `mcr.microsoft.com/dotnet/{sdk,aspnet,runtime}`, `eclipse-temurin`, `alpine`, `debian`, `ubuntu`, `postgres`, `mysql`, `mariadb`, `mongo`, `redis`, `nginx`
 - **สถานะที่แสดง:**
   - **EOL (หมดอายุแล้ว):** เลยวันสิ้นสุดการสนับสนุน (End-of-Life) แล้ว
   - **EOS เร็ว ๆ นี้:** จะหมดอายุภายใน **180 วัน** (~6 เดือน)

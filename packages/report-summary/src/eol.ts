@@ -11,6 +11,7 @@ export type EolEcosystem =
   | 'php'
   | 'java'
   | 'ruby'
+  | 'dotnet'
   | 'docker';
 
 export type EolStatus = 'eol' | 'eos-soon' | 'supported' | 'unknown';
@@ -221,8 +222,34 @@ function parseDockerImageRef(
   const tag = cleaned.slice(lastColon + 1).trim();
   if (!tag) return null;
 
+  // mcr.microsoft.com/dotnet/{sdk,aspnet,runtime,runtime-deps}:<ver> -> product 'dotnet'
+  if (/(^|\/)dotnet\/(?:core\/)?(?:sdk|aspnet|runtime|runtime-deps)$/i.test(repoPart)) {
+    return { imageName: 'dotnet', tag };
+  }
+
   const shortName = repoPart.slice(lastSlash + 1).toLowerCase();
   return { imageName: shortName, tag };
+}
+
+/**
+ * Extract .NET versions from MSBuild <TargetFramework(s)> values.
+ * Supports net5.0+ ("net8.0", "net6.0-windows") and netcoreapp ("netcoreapp3.1").
+ * Skips netstandard and .NET Framework (net48, net472), which have no cycle in the snapshot,
+ * and unresolved MSBuild properties such as "$(TargetFw)".
+ */
+function extractDotnetTargetFrameworks(content: string): Array<{ tfm: string; version: string }> {
+  const out: Array<{ tfm: string; version: string }> = [];
+  const re = /<TargetFrameworks?>\s*([^<]*?)\s*<\/TargetFrameworks?>/gi;
+  for (const match of content.matchAll(re)) {
+    for (const rawTfm of (match[1] ?? '').split(';')) {
+      const tfm = rawTfm.trim();
+      const m = tfm.match(/^(?:net|netcoreapp)(\d+\.\d+)(?:-[a-z0-9.]+)?$/i);
+      if (m?.[1]) {
+        out.push({ tfm, version: m[1] });
+      }
+    }
+  }
+  return out;
 }
 
 function baseName(filePath: string): string {
@@ -266,6 +293,16 @@ export function detectRepoEolFromFiles(
       daysUntilEol: evaluated.daysUntilEol,
       sourcePath,
     });
+  };
+
+  // One row per .NET version (large solutions have dozens of project files).
+  const seenDotnetCycles = new Set<string>();
+  const pushDotnet = (detected: string, version: string, sourcePath: string) => {
+    const cycle = extractCycleForProduct('dotnet', version);
+    const key = cycle ?? detected;
+    if (seenDotnetCycles.has(key)) return;
+    seenDotnetCycles.add(key);
+    pushItem('dotnet', 'dotnet', detected, sourcePath, version);
   };
 
   for (const file of files) {
@@ -423,6 +460,27 @@ export function detectRepoEolFromFiles(
       const railsMatch = file.content.match(/^\s*gem\s+["']rails["']\s*,\s*["']([^"']+)["']/m);
       if (railsMatch?.[1]) {
         pushItem('ruby', 'rails', railsMatch[1].trim(), file.path);
+      }
+      continue;
+    }
+
+    // 9b. .NET: *.csproj / *.fsproj / *.vbproj / Directory.Build.props / global.json
+    if (/\.(cs|fs|vb)proj$/.test(lowerName) || lowerName === 'directory.build.props') {
+      for (const { tfm, version } of extractDotnetTargetFrameworks(file.content)) {
+        pushDotnet(tfm, version, file.path);
+      }
+      continue;
+    }
+
+    if (lowerName === 'global.json') {
+      try {
+        const parsed = JSON.parse(file.content) as { sdk?: { version?: unknown } };
+        const sdkVersion = parsed?.sdk?.version;
+        if (typeof sdkVersion === 'string' && /^\d+\.\d+/.test(sdkVersion)) {
+          pushDotnet(sdkVersion, sdkVersion, file.path);
+        }
+      } catch {
+        // Ignore malformed global.json
       }
       continue;
     }

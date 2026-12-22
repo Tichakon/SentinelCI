@@ -65,7 +65,7 @@ export interface ScanSummaryCounts {
 }
 
 export interface ScanEolItem {
-  ecosystem: 'nodejs' | 'python' | 'go' | 'php' | 'java' | 'ruby' | 'docker';
+  ecosystem: 'nodejs' | 'python' | 'go' | 'php' | 'java' | 'ruby' | 'dotnet' | 'docker';
   product: string;
   displayName: string;
   detectedVersion: string;

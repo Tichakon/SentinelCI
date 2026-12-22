@@ -309,4 +309,99 @@ FROM node:20-alpine3.19
       status: 'eos-soon',
     });
   });
+
+  describe('.NET', () => {
+    const csproj = (tfm: string, tag = 'TargetFramework') =>
+      `<Project Sdk="Microsoft.NET.Sdk.Web">\n  <PropertyGroup>\n    <${tag}>${tfm}</${tag}>\n  </PropertyGroup>\n</Project>`;
+
+    it('detects .NET versions from <TargetFramework> in *.csproj', () => {
+      const report = detectRepoEolFromFiles(
+        [
+          { path: 'src/Api/Api.csproj', content: csproj('net6.0') },
+          { path: 'src/Web/Web.csproj', content: csproj('net10.0') },
+          { path: 'src/Old/Old.csproj', content: csproj('netcoreapp3.1') },
+        ],
+        { now: fixedNow, eosWarningDays: 180 },
+      );
+      const bySource = Object.fromEntries(report.items.map((i) => [i.sourcePath, i]));
+      expect(bySource['src/Api/Api.csproj']).toMatchObject({
+        ecosystem: 'dotnet',
+        product: 'dotnet',
+        cycle: '6',
+        status: 'eol',
+      });
+      expect(bySource['src/Web/Web.csproj']).toMatchObject({ cycle: '10', status: 'supported' });
+      expect(bySource['src/Old/Old.csproj']).toMatchObject({ cycle: '3.1', status: 'eol' });
+    });
+
+    it('handles multi-targeting and platform suffixes, skipping netstandard and .NET Framework', () => {
+      const report = detectRepoEolFromFiles(
+        [
+          {
+            path: 'App.csproj',
+            content: csproj('net8.0;net6.0-windows;netstandard2.0;net48', 'TargetFrameworks'),
+          },
+        ],
+        { now: fixedNow, eosWarningDays: 180 },
+      );
+      const cycles = report.items.map((i) => i.cycle).sort();
+      expect(cycles).toEqual(['6', '8']);
+      expect(report.items.find((i) => i.cycle === '8')?.status).toBe('eos-soon');
+    });
+
+    it('reads Directory.Build.props, fsproj/vbproj and global.json', () => {
+      const report = detectRepoEolFromFiles(
+        [
+          { path: 'Directory.Build.props', content: csproj('net6.0') },
+          { path: 'Lib/Lib.fsproj', content: csproj('net7.0') },
+          { path: 'global.json', content: JSON.stringify({ sdk: { version: '8.0.100' } }) },
+        ],
+        { now: fixedNow },
+      );
+      expect(report.items.map((i) => [i.sourcePath, i.cycle])).toEqual(
+        expect.arrayContaining([
+          ['Directory.Build.props', '6'],
+          ['Lib/Lib.fsproj', '7'],
+          ['global.json', '8'],
+        ]),
+      );
+    });
+
+    it('ignores malformed or empty project files and unresolved MSBuild properties', () => {
+      const report = detectRepoEolFromFiles(
+        [
+          { path: 'A.csproj', content: '<Project />' },
+          { path: 'B.csproj', content: csproj('$(TargetFw)') },
+          { path: 'global.json', content: '{not json' },
+        ],
+        { now: fixedNow },
+      );
+      expect(report.items).toEqual([]);
+    });
+
+    it('maps mcr.microsoft.com/dotnet images in Dockerfile and compose', () => {
+      const report = detectRepoEolFromFiles(
+        [
+          {
+            path: 'Dockerfile',
+            content:
+              'FROM mcr.microsoft.com/dotnet/sdk:6.0 AS build\nFROM mcr.microsoft.com/dotnet/aspnet:8.0\n',
+          },
+          { path: 'docker-compose.yml', content: 'services:\n  a:\n    image: mcr.microsoft.com/dotnet/runtime:3.1\n' },
+        ],
+        { now: fixedNow },
+      );
+      const cycles = report.items.filter((i) => i.product === 'dotnet').map((i) => i.cycle).sort();
+      expect(cycles).toEqual(['3.1', '6', '8']);
+    });
+
+    it('reports one row per .NET version instead of one per project file', () => {
+      const files = Array.from({ length: 30 }, (_, i) => ({
+        path: `src/P${i}/P${i}.csproj`,
+        content: csproj('net6.0'),
+      }));
+      const report = detectRepoEolFromFiles(files, { now: fixedNow });
+      expect(report.items.filter((i) => i.product === 'dotnet')).toHaveLength(1);
+    });
+  });
 });
