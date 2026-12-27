@@ -382,6 +382,7 @@ export default function SettingsPage() {
           {/* Credentials Vault */}
           <CredentialVaultSection
             isAdmin={user.role === 'admin'}
+            currentUserId={user.id}
             credentials={credentials}
             onCredentialsChange={setCredentials}
             onDeletedCredential={(id) => {

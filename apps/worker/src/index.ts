@@ -288,6 +288,7 @@ async function handleRunScan(
     const resolvedSecrets = await resolveScanSecrets(db, {
       vaultMasterKey: config.vaultMasterKey,
       scanOwnerId: scan.createdBy,
+      projectId: scan.projectId,
       scanCredentialId: scan.credentialId,
       dojoCredentialId: policyRow?.defectdojoConfig?.credentialId,
     });
@@ -305,6 +306,19 @@ async function handleRunScan(
       jobName: 'clone',
       stream: 'stdout',
       chunk: `Cloning ${scan.repoUrl} (branch: ${scan.branch})...\n`,
+    });
+
+    const secretLines = [
+      resolvedSecrets.injected.length > 0
+        ? `Scanner secrets: ${resolvedSecrets.injected.map((s) => `${s.name} (${s.keys.join(', ')})`).join('; ')}`
+        : 'Scanner secrets: none selected for this project',
+      ...resolvedSecrets.warnings.map((w) => `WARNING: ${w}`),
+    ];
+    await publishEvent(redisPub, scanId, {
+      type: 'log',
+      jobName: 'clone',
+      stream: 'stdout',
+      chunk: `${secretLines.join('\n')}\n`,
     });
 
     const ignorePaths = scan.ignorePaths ?? [];

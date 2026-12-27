@@ -1,9 +1,13 @@
-import { and, asc, eq, or } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import {
   credentials,
+  credentialShares,
   decryptSecret,
   parseGitPatPayload,
   parseGitSshPayload,
+  projects,
+  projectScannerSecrets,
+  scannerSecretEnv,
   type Database,
 } from '@scanner/db';
 import type { GitCloneCredentials } from './clone.js';
@@ -12,12 +16,17 @@ export interface ResolvedSecrets {
   gitCreds?: GitCloneCredentials;
   scannerEnv: Record<string, string>;
   secretsToMask: string[];
+  /** Names only, never values: shown in the scan log. */
+  injected: Array<{ name: string; keys: string[] }>;
+  warnings: string[];
 }
 
 export interface ScanSecretScope {
   vaultMasterKey: string;
   /** `scans.created_by`. Without an owner no scanner secret is injected. */
   scanOwnerId?: string | null;
+  /** `scans.project_id`. Only secrets bound to this project are injected. */
+  projectId?: string | null;
   scanCredentialId?: string | null;
   /** Credential used by the worker itself to upload to DefectDojo; masked, never injected. */
   dojoCredentialId?: string | null;
@@ -51,43 +60,69 @@ export function extractTokenFromPayload(plaintext: string): string | undefined {
   return undefined;
 }
 
+async function findBoundSecrets(
+  db: Database,
+  projectId: string,
+  ownerId: string,
+): Promise<Map<string, { shared: boolean }>> {
+  const rows = await db
+    .select({ id: projectScannerSecrets.credentialId, sharedWith: credentialShares.userId })
+    .from(projectScannerSecrets)
+    .innerJoin(projects, eq(projects.id, projectScannerSecrets.projectId))
+    .leftJoin(
+      credentialShares,
+      and(
+        eq(credentialShares.credentialId, projectScannerSecrets.credentialId),
+        eq(credentialShares.userId, ownerId),
+      ),
+    )
+    .where(and(eq(projectScannerSecrets.projectId, projectId), eq(projects.createdBy, ownerId)));
+  return new Map(rows.map((r) => [r.id, { shared: r.sharedWith === ownerId }]));
+}
+
 /**
  * Resolves the secrets one scan may use. Users write the commands that run in a job, so every
  * injected value must be treated as readable by the user who created the scan: masking log output
- * is not a security boundary. Only scanner secrets owned by that user are injected.
+ * is not a security boundary. A scanner secret is injected only when it is bound to the scanned
+ * project and that user owns it or its owner currently shares it with them.
  */
 export async function resolveScanSecrets(
   db: Database,
   scope: ScanSecretScope,
 ): Promise<ResolvedSecrets> {
-  const { scanOwnerId, scanCredentialId, dojoCredentialId } = scope;
-  const result: ResolvedSecrets = { scannerEnv: {}, secretsToMask: [] };
+  const { scanOwnerId, projectId, scanCredentialId, dojoCredentialId } = scope;
+  const result: ResolvedSecrets = { scannerEnv: {}, secretsToMask: [], injected: [], warnings: [] };
+  const keyOwner = new Map<string, string>();
 
-  const conditions = [
-    ...(scanCredentialId ? [eq(credentials.id, scanCredentialId)] : []),
-    ...(dojoCredentialId ? [eq(credentials.id, dojoCredentialId)] : []),
-    ...(scanOwnerId
-      ? [and(eq(credentials.type, 'scanner_secret'), eq(credentials.createdBy, scanOwnerId))]
-      : []),
-  ];
-  if (conditions.length === 0) {
+  const bound =
+    scanOwnerId && projectId
+      ? await findBoundSecrets(db, projectId, scanOwnerId)
+      : new Map<string, { shared: boolean }>();
+  const ids = [scanCredentialId, dojoCredentialId, ...bound.keys()].filter(
+    (id): id is string => Boolean(id),
+  );
+  if (ids.length === 0) {
     return result;
   }
 
   const rows = await db
     .select()
     .from(credentials)
-    .where(or(...conditions))
+    .where(inArray(credentials.id, ids))
     .orderBy(asc(credentials.createdAt), asc(credentials.id));
 
   for (const row of rows) {
     const isDojoCredential = Boolean(dojoCredentialId) && row.id === dojoCredentialId;
     const isSelectedGitCredential =
       Boolean(scanCredentialId) && row.id === scanCredentialId && row.type !== 'scanner_secret';
-    // Re-checked here so that a change to the query alone cannot leak another user's secret
-    const isOwnScannerSecret =
-      row.type === 'scanner_secret' && Boolean(scanOwnerId) && row.createdBy === scanOwnerId;
-    if (!isDojoCredential && !isSelectedGitCredential && !isOwnScannerSecret) {
+    const binding = bound.get(row.id);
+    // A secret whose owner was deleted is injected into no scan, even if it was shared
+    const isUsableScannerSecret =
+      row.type === 'scanner_secret' &&
+      binding !== undefined &&
+      row.createdBy !== null &&
+      (row.createdBy === scanOwnerId || binding.shared);
+    if (!isDojoCredential && !isSelectedGitCredential && !isUsableScannerSecret) {
       continue;
     }
 
@@ -134,21 +169,19 @@ export async function resolveScanSecrets(
       continue;
     }
 
-    const parsed = parseCredentialPayload(plaintext);
-    if (typeof parsed === 'string' && parsed.length > 0) {
-      const envName = row.name.toUpperCase().replace(/[^A-Z0-9_]/g, '_');
-      if (envName) {
-        result.scannerEnv[envName] = parsed;
+    const env = scannerSecretEnv(row.name, plaintext);
+    for (const [key, value] of Object.entries(env)) {
+      const previous = keyOwner.get(key);
+      if (previous !== undefined) {
+        result.warnings.push(
+          `${key} is set by both "${previous}" and "${row.name}"; using "${row.name}" (newest)`,
+        );
       }
-      result.secretsToMask.push(parsed);
-    } else if (typeof parsed === 'object' && parsed !== null) {
-      for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
-        if (typeof v === 'string' && v.length > 0) {
-          result.scannerEnv[k] = v;
-          result.secretsToMask.push(v);
-        }
-      }
+      keyOwner.set(key, row.name);
+      result.scannerEnv[key] = value;
+      result.secretsToMask.push(value);
     }
+    result.injected.push({ name: row.name, keys: Object.keys(env) });
   }
 
   return result;

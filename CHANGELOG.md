@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
-- Scanner secrets are injected only into scans created by the user who owns them; the DefectDojo integration token is never passed to scan jobs (issue 035).
+- A scan receives only the scanner secrets selected for its project, and only those its creator owns or has been given access to; the DefectDojo integration token is never passed to scan jobs (issues 035, 036).
 - Self-service registration is closed after the first (admin) account unless `ALLOW_REGISTRATION=true`.
 - Sessions are checked against the database: deleting an account or changing a password ends its existing sessions.
 - Sign-in, registration and password changes are rate limited (HTTP 429 with `Retry-After`), and response time no longer reveals which emails have an account (issue 037).
@@ -20,13 +20,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The YAML editor is served by the `web` app instead of a public CDN, so it also works without internet access, and uses a patched `dompurify`.
 
 ### Added
+- Scanner secret selection per project, and sharing of a scanner secret with individual members by an admin. Two selected secrets cannot set the same variable (issues 036, 013).
 - User management for admins, self-service password change, and claiming of ownerless credentials in `/settings`.
 - `rotate-vault-key` script to change `VAULT_MASTER_KEY` without losing stored credentials, and the `TRUST_PROXY` and `ALLOW_INSECURE_DEFAULTS` settings.
 
 ### Upgrade notes
 - **Before updating**, set a private `JWT_SECRET` (32+ characters) and `VAULT_MASTER_KEY` in `.env`. If the vault still uses the default key, follow "Changing VAULT_MASTER_KEY" in `docs/DEPLOYMENT.md`; replacing it directly makes stored credentials unreadable.
 - Behind a reverse proxy, set `TRUST_PROXY`.
-- Everyone must sign in again once. Members who use SonarQube need their own `SONAR_TOKEN` credential.
+- Everyone must sign in again once.
+- After `drizzle-kit push`, run `bind-existing-secrets` once so existing projects keep their owner's scanner secrets (see `docs/DEPLOYMENT.md`). New projects start with none. Members who use SonarQube need their own `SONAR_TOKEN` credential or one shared by an admin.
 - Admins should claim any scanner secret marked as ownerless; until then no scan receives it.
 
 ## [1.1.0] - 2026-12-22

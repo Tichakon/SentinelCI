@@ -135,6 +135,7 @@ function createFakeDb(store: FakeStore): Database {
         const allRows = () => [...getTableRows(table)];
         const promise = Promise.resolve().then(() => allRows());
         return Object.assign(promise, {
+          innerJoin: () => Promise.resolve([]),
           orderBy: () => Promise.resolve(allRows()),
           where: (cond: unknown) => {
             const matched = () =>

@@ -8,14 +8,18 @@ import { and, desc, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   credentials,
+  credentialShares,
   decryptSecret,
   encryptSecret,
   normalizeCredentialPayload,
   parseGitPatPayload,
   parseGitSshPayload,
   parseScannerSecretPayload,
+  projects,
+  projectScannerSecrets,
   systemPolicies,
   templateSources,
+  users,
   validateCredentialPayload,
   type CredentialType,
   type Database,
@@ -64,7 +68,7 @@ const idParamSchema = z.object({
 });
 
 export interface CredentialUsageItem {
-  kind: 'template_source' | 'defectdojo';
+  kind: 'template_source' | 'defectdojo' | 'project' | 'share';
   id: string;
   label: string;
 }
@@ -132,6 +136,31 @@ async function buildUsageMap(db: Database): Promise<Map<string, CredentialUsageI
       label: 'DefectDojo Integration',
     });
     usageMap.set(credId, list);
+  }
+
+  const [boundProjects, shares] = await Promise.all([
+    db
+      .select({
+        id: projects.id,
+        name: projects.name,
+        credentialId: projectScannerSecrets.credentialId,
+      })
+      .from(projectScannerSecrets)
+      .innerJoin(projects, eq(projects.id, projectScannerSecrets.projectId)),
+    db
+      .select({ id: users.id, email: users.email, credentialId: credentialShares.credentialId })
+      .from(credentialShares)
+      .innerJoin(users, eq(users.id, credentialShares.userId)),
+  ]);
+  for (const p of boundProjects) {
+    const list = usageMap.get(p.credentialId) ?? [];
+    list.push({ kind: 'project', id: p.id, label: `โปรเจกต์: ${p.name}` });
+    usageMap.set(p.credentialId, list);
+  }
+  for (const s of shares) {
+    const list = usageMap.get(s.credentialId) ?? [];
+    list.push({ kind: 'share', id: s.id, label: `แชร์ให้: ${s.email}` });
+    usageMap.set(s.credentialId, list);
   }
 
   return usageMap;

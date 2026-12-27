@@ -216,7 +216,9 @@ export function ProjectFormModal({
                 className="w-full rounded-md border border-slate-700 bg-surface-950 px-3 py-2 text-sm text-white focus:border-cyan-500 focus:outline-none"
               >
                 <option value="">Public repo (ไม่ใช้ Credential)</option>
-                {credentials.map((c) => (
+                {credentials
+                  .filter((c) => c.type !== 'scanner_secret' || c.id === defaultCredentialId)
+                  .map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name} ({c.type})
                   </option>

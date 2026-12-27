@@ -1,9 +1,11 @@
 # 013 — `scanner_secret` ที่ key ซ้ำกันทับกันแบบสุ่ม และถูกฉีดให้ทุกสแกนทุกโปรเจกต์
 
-> **อัปเดต 2026-12-27:** การจำกัดขอบเขต secret (ข้อ 3–4 และแนวทาง "เต็มรูปแบบ") ย้ายไปทำใน [035](./done/035-close-open-registration-and-scope-scanner-secrets.md) (P0) — issue นี้เหลือเฉพาะ key ซ้ำและลำดับไม่แน่นอน (ข้อ 1–2)
+> **ปิดแล้ว 2026-12-27** ทำรวมกับ [036](./036-bind-scanner-secrets-to-projects.md): เลือก key ซ้ำในโปรเจกต์เดียวไม่ได้ และ worker เรียงลำดับแน่นอนพร้อมเตือนเฉพาะชื่อ
+>
+> **อัปเดต 2026-12-27:** การจำกัดขอบเขต secret (ข้อ 3–4 และแนวทาง "เต็มรูปแบบ") ย้ายไปทำใน [035](./035-close-open-registration-and-scope-scanner-secrets.md) (P0) — issue นี้เหลือเฉพาะ key ซ้ำและลำดับไม่แน่นอน (ข้อ 1–2)
 
 ## ที่มา / ปัญหา
-`loadResolvedSecrets()` ใน [apps/worker/src/index.ts:135-207](../../apps/worker/src/index.ts#L135-L207) ดึง credential ประเภท `scanner_secret` **ทุกอัน** มาฉีดเป็น env เข้า Job Container ของทุกสแกน
+`loadResolvedSecrets()` ใน [apps/worker/src/index.ts:135-207](../../../apps/worker/src/index.ts#L135-L207) ดึง credential ประเภท `scanner_secret` **ทุกอัน** มาฉีดเป็น env เข้า Job Container ของทุกสแกน
 
 1. **key ชนกันแล้วทับ:** ถ้ามี 2 อันที่ใช้ key เดียวกัน (เช่น `SONAR_TOKEN` ของ SonarQube 2 เซิร์ฟเวอร์) `scannerEnv[k] = v` ตัวที่วนทีหลังทับตัวแรก
 2. **ลำดับไม่แน่นอน:** `db.select().from(credentials)` ไม่มี `ORDER BY` จึงไม่รับประกันว่าตัวไหนชนะ — ไม่มี error ไม่มี warning

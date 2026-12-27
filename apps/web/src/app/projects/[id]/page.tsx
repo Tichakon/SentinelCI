@@ -13,6 +13,7 @@ import {
   type TemplateRecord,
 } from '@/lib/api';
 import { ProjectFormModal } from '@/components/ProjectFormModal';
+import { ProjectSecretsCard } from '@/components/ProjectSecretsCard';
 import { toBrowsableRepoUrl } from '@/lib/repo-url';
 
 function statusBadgeClass(status: string): string {
@@ -229,6 +230,8 @@ export default function ProjectDetailPage() {
           </div>
             );
           })()}
+
+          <ProjectSecretsCard projectId={project.id} />
 
           {/* Scan History Table */}
           <div className="overflow-hidden rounded-xl border border-slate-800 bg-surface-900">

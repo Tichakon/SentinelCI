@@ -13,6 +13,7 @@ import {
 import { registerAuthRoutes, sessionJwtOptions } from './routes/auth.js';
 import { registerUserRoutes } from './routes/users.js';
 import { registerCredentialRoutes } from './routes/credentials.js';
+import { registerScannerSecretRoutes } from './routes/scanner-secrets.js';
 import { registerTemplateRoutes } from './routes/templates.js';
 import { registerScanRoutes } from './routes/scans.js';
 import { registerScanArtifactRoutes } from './routes/scan-artifacts.js';
@@ -62,6 +63,7 @@ export async function buildServer() {
   });
   await registerUserRoutes(app, db);
   await registerCredentialRoutes(app, db, config.masterEncryptionKey);
+  await registerScannerSecretRoutes(app, db, config.masterEncryptionKey);
   await registerTemplateRoutes(app, db, config.masterEncryptionKey);
   await registerScanRoutes(app, db, queueService);
   await registerScanArtifactRoutes(app, db);

@@ -223,3 +223,18 @@ export function parseScannerSecretPayload(plaintext: string): Record<string, str
   }
   return { token: trimmed };
 }
+
+/** Environment variables a scanner secret becomes in a job: its keys, or its name for plain text. */
+export function scannerSecretEnv(name: string, plaintext: string): Record<string, string> {
+  const trimmed = plaintext.trim();
+  const obj = tryParseJsonObject(trimmed);
+  if (obj) {
+    return Object.fromEntries(
+      Object.entries(obj).filter(
+        (entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1].length > 0,
+      ),
+    );
+  }
+  const key = name.toUpperCase().replace(/[^A-Z0-9_]/g, '_');
+  return trimmed && key ? { [key]: trimmed } : {};
+}

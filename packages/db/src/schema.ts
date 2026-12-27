@@ -1,4 +1,4 @@
-import { integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 export type UserRole = 'admin' | 'member';
 export type CredentialType = 'git_pat' | 'git_ssh' | 'scanner_secret';
@@ -131,6 +131,42 @@ export const projects = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [uniqueIndex('projects_user_repo_url_uidx').on(table.createdBy, table.repoUrl)],
+);
+
+/** Scanner secrets a project's scans receive. Nothing is injected unless it is listed here. */
+export const projectScannerSecrets = pgTable(
+  'project_scanner_secrets',
+  {
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    credentialId: uuid('credential_id')
+      .notNull()
+      .references(() => credentials.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.projectId, table.credentialId] }),
+    index('project_scanner_secrets_credential_idx').on(table.credentialId),
+  ],
+);
+
+/** Users who may bind another user's scanner secret to their own projects. */
+export const credentialShares = pgTable(
+  'credential_shares',
+  {
+    credentialId: uuid('credential_id')
+      .notNull()
+      .references(() => credentials.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.credentialId, table.userId] }),
+    index('credential_shares_user_idx').on(table.userId),
+  ],
 );
 
 export const scans = pgTable('scans', {

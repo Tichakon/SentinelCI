@@ -4,6 +4,7 @@ import {
   parseGitPatPayload,
   parseGitSshPayload,
   parseScannerSecretPayload,
+  scannerSecretEnv,
   validateCredentialPayload,
 } from './credential-payload.js';
 
@@ -95,5 +96,19 @@ describe('credential-payload', () => {
         token: 'raw-token-value',
       });
     });
+  });
+});
+
+describe('scannerSecretEnv', () => {
+  it('uses the keys of a key-value secret and skips empty or non-text values', () => {
+    expect(scannerSecretEnv('Sonar', '{"SONAR_TOKEN":"t","EMPTY":"","N":1}')).toEqual({
+      SONAR_TOKEN: 't',
+    });
+  });
+
+  it('derives the key from the name for plain text', () => {
+    expect(scannerSecretEnv('my token', ' value ')).toEqual({ MY_TOKEN: 'value' });
+    expect(scannerSecretEnv('x', '{broken')).toEqual({ X: '{broken' });
+    expect(scannerSecretEnv('x', '  ')).toEqual({});
   });
 });

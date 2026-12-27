@@ -33,6 +33,7 @@ export default function NewScanPage() {
   const router = useRouter();
 
   const [projectId, setProjectId] = useState<string | null>(null);
+  const [projectSecretNames, setProjectSecretNames] = useState<string[] | null>(null);
   const [repoUrl, setRepoUrl] = useState('');
   const [branch, setBranch] = useState('main');
   const [credentialId, setCredentialId] = useState('');
@@ -54,6 +55,21 @@ export default function NewScanPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [prefillNotice, setPrefillNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    setProjectSecretNames(null);
+    if (!projectId) return;
+    let active = true;
+    api
+      .listProjectSecrets(projectId)
+      .then((res) => {
+        if (active) setProjectSecretNames(res.secrets.filter((s) => s.selected).map((s) => s.name));
+      })
+      .catch(() => undefined); // Only a hint: the scan itself does not depend on it
+    return () => {
+      active = false;
+    };
+  }, [projectId]);
 
   useEffect(() => {
     let active = true;
@@ -386,7 +402,7 @@ export default function NewScanPage() {
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div>
               <label className="mb-1.5 block text-xs font-medium text-slate-300">
-                Git / Scanner Credential (Optional)
+                Git Credential (Optional)
               </label>
               <select
                 value={credentialId}
@@ -395,12 +411,32 @@ export default function NewScanPage() {
                 className="w-full rounded-md border border-slate-700 bg-surface-950 px-3 py-2 text-sm text-white focus:border-cyan-500 focus:outline-none"
               >
                 <option value="">Public repository (no credential)</option>
-                {credentials.map((cred) => (
-                  <option key={cred.id} value={cred.id}>
-                    {cred.name} ({cred.type})
-                  </option>
-                ))}
+                {credentials
+                  .filter((cred) => cred.type !== 'scanner_secret' || cred.id === credentialId)
+                  .map((cred) => (
+                    <option key={cred.id} value={cred.id}>
+                      {cred.name} ({cred.type})
+                    </option>
+                  ))}
               </select>
+              <p className="mt-1.5 break-words text-[11px] leading-relaxed text-slate-400">
+                {projectId ? (
+                  projectSecretNames && (
+                    <>
+                      Scanner Secret:{' '}
+                      {projectSecretNames.length > 0 ? projectSecretNames.join(', ') : 'ยังไม่ได้เลือก'}{' '}
+                      <Link
+                        href={`/projects/${projectId}`}
+                        className="text-cyan-400 underline hover:text-cyan-300"
+                      >
+                        เปลี่ยน
+                      </Link>
+                    </>
+                  )
+                ) : (
+                  'Scanner Secret (เช่น SONAR_TOKEN) เลือกได้ในหน้าโปรเจกต์ โปรเจกต์ใหม่จะยังไม่มี'
+                )}
+              </p>
             </div>
 
             <div>

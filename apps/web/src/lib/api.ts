@@ -20,9 +20,24 @@ export interface ManagedUserRecord extends AuthUser {
 }
 
 export interface CredentialUsageItem {
-  kind: 'template_source' | 'defectdojo';
+  kind: 'template_source' | 'defectdojo' | 'project' | 'share';
   id: string;
   label: string;
+}
+
+export interface ProjectScannerSecret {
+  id: string;
+  name: string;
+  /** Names of the variables it sets, never their values. Empty when it cannot be decrypted. */
+  keys: string[];
+  shared: boolean;
+  selected: boolean;
+}
+
+export interface SecretShareMember {
+  id: string;
+  email: string;
+  shared: boolean;
 }
 
 export interface CredentialRecord {
@@ -794,6 +809,17 @@ export const api = {
       { method: 'POST' },
     );
   },
+  listSecretShares(id: string) {
+    return apiFetch<{ members: SecretShareMember[] }>(
+      `/api/credentials/${encodeURIComponent(id)}/shares`,
+    );
+  },
+  setSecretShares(id: string, userIds: string[]) {
+    return apiFetch<{ members: SecretShareMember[] }>(
+      `/api/credentials/${encodeURIComponent(id)}/shares`,
+      { method: 'PUT', body: JSON.stringify({ userIds }) },
+    );
+  },
   deleteCredential(id: string) {
     return apiFetch<void>(`/api/credentials/${encodeURIComponent(id)}`, {
       method: 'DELETE',
@@ -930,6 +956,17 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+  },
+  listProjectSecrets(id: string) {
+    return apiFetch<{ secrets: ProjectScannerSecret[] }>(
+      `/api/projects/${encodeURIComponent(id)}/scanner-secrets`,
+    );
+  },
+  setProjectSecrets(id: string, credentialIds: string[]) {
+    return apiFetch<{ secrets: ProjectScannerSecret[] }>(
+      `/api/projects/${encodeURIComponent(id)}/scanner-secrets`,
+      { method: 'PUT', body: JSON.stringify({ credentialIds }) },
+    );
   },
   deleteProject(id: string) {
     return apiFetch<void>(`/api/projects/${encodeURIComponent(id)}`, {
