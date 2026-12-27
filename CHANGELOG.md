@@ -11,11 +11,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Scanner secrets are injected only into scans created by the user who owns them; the DefectDojo integration token is never passed to scan jobs (issue 035).
 - Self-service registration is closed after the first (admin) account unless `ALLOW_REGISTRATION=true`.
 - Sessions are checked against the database: deleting an account or changing a password ends its existing sessions.
+- Sign-in, registration and password changes are rate limited (HTTP 429 with `Retry-After`), and response time no longer reveals which emails have an account (issue 037).
+- Sessions end after 7 days.
+- `api` and `worker` refuse to start with a missing or published `VAULT_MASTER_KEY` / `JWT_SECRET`.
+- `postgres`, `redis` and `docker-proxy` no longer declare host ports.
 
 ### Added
 - User management for admins, self-service password change, and claiming of ownerless credentials in `/settings`.
+- `rotate-vault-key` script to change `VAULT_MASTER_KEY` without losing stored credentials, and the `TRUST_PROXY` and `ALLOW_INSECURE_DEFAULTS` settings.
 
 ### Upgrade notes
+- **Before updating**, set a private `JWT_SECRET` (32+ characters) and `VAULT_MASTER_KEY` in `.env`. If the vault still uses the default key, follow "Changing VAULT_MASTER_KEY" in `docs/DEPLOYMENT.md`; replacing it directly makes stored credentials unreadable.
+- Behind a reverse proxy, set `TRUST_PROXY`.
 - Everyone must sign in again once. Members who use SonarQube need their own `SONAR_TOKEN` credential.
 - Admins should claim any scanner secret marked as ownerless; until then no scan receives it.
 

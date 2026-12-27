@@ -69,9 +69,9 @@
 | `web` | Next.js 15 frontend UI + `/guide` | `3010` (`3000` in container) |
 | `api` | Fastify 5 REST API + SSE live log stream | `4000` |
 | `worker` | BullMQ scan worker, hardened container runner, DefectDojo sync | — |
-| `postgres` | PostgreSQL 16 (Drizzle ORM) | `5432` |
-| `redis` | Redis 7 (BullMQ queue + SSE Pub/Sub) | `6379` |
-| `docker-proxy` | Restricted Docker Socket Proxy | `127.0.0.1:2375` |
+| `postgres` | PostgreSQL 16 (Drizzle ORM) | — |
+| `redis` | Redis 7 (BullMQ queue + SSE Pub/Sub) | — |
+| `docker-proxy` | Restricted Docker Socket Proxy | — |
 | `egress-proxy` | Squid outbound domain allowlist proxy | — |
 | `defectdojo-*` *(profile: `dev-dojo`)* | Optional local DefectDojo stack | `8081` |
 | `sonarqube` *(profile: `dev-sonar`)* | Optional local SonarQube Community Edition | `9000` |
@@ -90,6 +90,12 @@
 git clone https://github.com/Tichakon/SentinelCI.git security
 cd security
 cp .env.example .env
+```
+
+Set `VAULT_MASTER_KEY` and `JWT_SECRET` in `.env` before starting. Run this once for each value:
+
+```bash
+openssl rand -hex 32
 ```
 
 > **Note:** If you clone into a folder name other than `security`, set `JOB_NETWORK_NAME=<folder>_scanner_jobs` and `WORKSPACE_VOLUME_NAME=<folder>_scanner_workspaces` in `.env`. See [`docs/DEPLOYMENT.md`](./docs/DEPLOYMENT.md) for production secrets (`VAULT_MASTER_KEY`, `JWT_SECRET`, `POSTGRES_PASSWORD`).

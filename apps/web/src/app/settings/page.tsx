@@ -1,5 +1,6 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   api,
@@ -10,6 +11,7 @@ import {
   type CredentialRecord,
   type SystemPolicyRecord,
 } from '@/lib/api';
+import { safeNextPath } from '@/lib/session';
 import { ChangePasswordForm } from '@/components/ChangePasswordForm';
 import { CredentialVaultSection } from '@/components/CredentialVaultSection';
 import { UserManagementCard } from '@/components/UserManagementCard';
@@ -22,6 +24,7 @@ function parseLineList(input: string): string[] {
 }
 
 export default function SettingsPage() {
+  const router = useRouter();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
@@ -101,6 +104,12 @@ export default function SettingsPage() {
     void loadWorkspaceSettings();
   }, [loadWorkspaceSettings]);
 
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('session') === 'expired') {
+      setNotice('เซสชันสิ้นสุดแล้ว กรุณาเข้าสู่ระบบอีกครั้ง');
+    }
+  }, []);
+
   // The sign-up tab is shown only when the server accepts registrations
   useEffect(() => {
     if (user) return;
@@ -147,6 +156,12 @@ export default function SettingsPage() {
           ? `Registered and signed in as ${res.user.email} (${res.user.role}).`
           : `Signed in as ${res.user.email}.`,
       );
+      const next = safeNextPath(new URLSearchParams(window.location.search).get('next'));
+      if (next) {
+        router.push(next);
+        return;
+      }
+      window.history.replaceState(null, '', '/settings');
       await loadWorkspaceSettings();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Authentication failed');
