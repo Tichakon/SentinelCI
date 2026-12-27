@@ -10,7 +10,6 @@
 |---|---|---|---|
 | [042](./042-max-concurrent-setting-has-no-effect.md) | ช่อง Max Concurrent ใน `/settings` ไม่มีผลจริง | S | พร้อมทำ |
 | [044](./044-compare-with-previous-scan.md) | เทียบผลกับสแกนครั้งก่อน | M | พร้อมทำ (เลือก mockup ก่อนทำ UI) |
-| [046](./046-external-identity-collision-defectdojo-sonarqube.md) | โปรเจกต์คนละ repo ใช้ DefectDojo engagement หรือ SonarQube key ร่วมกัน | M | โค้ดเสร็จบน `feat/046-external-identity` รออนุมัติแก้ schema และย้ายค่าเดิม |
 
 ## จอดไว้ (Parked)
 | ข้อ | หัวข้อ | เหตุผล |
@@ -20,6 +19,7 @@
 ## เสร็จแล้ว (Done)
 | ข้อ | หัวข้อ | หมายเหตุ |
 |---|---|---|
+| [046](./done/046-external-identity-collision-defectdojo-sonarqube.md) | โปรเจกต์คนละ repo ใช้ DefectDojo engagement หรือ SonarQube key ร่วมกัน | เก็บชื่อถาวรใน `projects`, `scan-identity.ts` ใน worker และสคริปต์ `assign-external-identity` สำหรับโปรเจกต์เดิม |
 | [045](./done/045-shared-team-projects.md) | โปรเจกต์ร่วมของทีม | เพิ่มสมาชิกเป็นเจ้าของ ผู้แก้ไข หรือผู้ชมได้ มีเจ้าของหลายคนได้ Admin จัดการได้ทุกโปรเจกต์ สแกนใช้เฉพาะ secret ที่คนสั่งมีสิทธิ์ (ตาราง `project_members`) |
 | [043](./done/043-ci-for-sentinelci-repo.md) | CI สำหรับ repo ของ SentinelCI เอง | `.github/workflows/ci.yml` รัน typecheck, test, audit และ build image 3 ตัว เมื่อ push เข้า `main` หรือเปิด PR |
 | [010](./done/010-project-standards-readiness-check.md) | ตรวจความพร้อมของโปรเจกต์ (Project Readiness) | การ์ดในหน้าผลสแกน ตรวจ 5 ข้อ (`packages/report-summary/src/readiness.ts`); งานรอบสองที่ยังไม่ทำจดไว้ในไฟล์ |

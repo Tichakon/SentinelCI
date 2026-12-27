@@ -3,7 +3,9 @@
 **ขนาด: M** — 1–2 sessions · สิ่งที่อาจยืด: อนุมัติแก้ schema, ตรวจย้ายค่ากับ DefectDojo/SonarQube จริง และจำนวนโปรเจกต์เดิมที่ใช้ค่าร่วมกันอยู่
 
 ## สถานะ
-โค้ดเสร็จบน branch `feat/046-external-identity` ใช้คำตอบที่แนะนำทั้ง 5 ข้อ **ยังไม่ได้** แก้ schema หรือย้ายค่าบนฐานข้อมูลจริง และยังไม่ได้สแกนครบวงจรกับ SonarQube
+เสร็จและ deploy แล้ว (2026-12-28) ใช้คำตอบที่แนะนำทั้ง 5 ข้อ ย้ายค่าครบ 7 โปรเจกต์ สแกนจริงแล้ว: `mimi` เข้า product/key เดิม และ `NodeGoat` ที่ได้ชื่อใหม่ใช้ key `nodegoat-d992440c-master`
+
+ยังเหลือ: template `sonarqube-e2e-guide-example` ในฐานข้อมูลตั้ง `SONAR_PROJECT_PREFIX: my-app` ตายตัว ทุกโปรเจกต์ที่ใช้ template นี้จึงยังใช้ SonarQube key ร่วมกัน (ดูหัวข้อนอกขอบเขต)
 
 สิ่งที่ต่างจากแนวทางด้านล่าง:
 - รหัสท้ายชื่อเป็นค่าสุ่ม ไม่ใช่ส่วนหนึ่งของ `projects.id` เพราะโปรเจกต์ที่ย้าย repo ต้องได้ชื่อที่ไม่เคยใช้
@@ -103,8 +105,8 @@
 
 ## เกณฑ์ผ่าน
 - [x] ส่งรายงานเข้า `dev-dojo` จริง: ชื่อแบบเดิม findings ของ A ถูกปิด ชื่อแบบใหม่ยัง Active ทั้งตั้งและไม่ตั้ง Default Product Name
-- [ ] สแกนครบวงจรผ่าน `dev-sonar` หลัง deploy
-- [ ] โปรเจกต์เดิมที่ใช้ค่าคนเดียว สแกนแล้วเข้า product/key เดิม โดยสถานะ False Positive ยังอยู่
+- [x] สแกนครบวงจรผ่าน `dev-sonar` หลัง deploy
+- [x] โปรเจกต์ที่เก็บค่าเดิม สแกนแล้วเข้า product/key เดิม จำนวน Active/Mitigated เท่าเดิม และ False Positive ยังอยู่เมื่อส่งซ้ำ (ทดสอบด้วย product ทดสอบ)
 - [x] ทดลอง `drizzle-kit push` และคำสั่งย้ายค่าบนสำเนาฐานข้อมูลก่อน
 - [x] `npm test` และ `npm run typecheck` ผ่าน
 - [x] อัปเดต `USER_GUIDE.md` หัวข้อ Product อัตโนมัติ, Default Product Name และชื่อซ้ำ
