@@ -1,13 +1,14 @@
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, or } from 'drizzle-orm';
 import {
   credentials,
   credentialShares,
   decryptSecret,
   parseGitPatPayload,
   parseGitSshPayload,
-  projects,
+  projectMembers,
   projectScannerSecrets,
   scannerSecretEnv,
+  users,
   type Database,
 } from '@scanner/db';
 import type { GitCloneCredentials } from './clone.js';
@@ -69,7 +70,14 @@ async function findBoundSecrets(
   const rows = await db
     .select({ id: projectScannerSecrets.credentialId, sharedWith: credentialShares.userId })
     .from(projectScannerSecrets)
-    .innerJoin(projects, eq(projects.id, projectScannerSecrets.projectId))
+    .innerJoin(users, eq(users.id, ownerId))
+    .leftJoin(
+      projectMembers,
+      and(
+        eq(projectMembers.projectId, projectScannerSecrets.projectId),
+        eq(projectMembers.userId, ownerId),
+      ),
+    )
     .leftJoin(
       credentialShares,
       and(
@@ -77,7 +85,13 @@ async function findBoundSecrets(
         eq(credentialShares.userId, ownerId),
       ),
     )
-    .where(and(eq(projectScannerSecrets.projectId, projectId), eq(projects.createdBy, ownerId)));
+    .where(
+      and(
+        eq(projectScannerSecrets.projectId, projectId),
+        // Checked again here: the role may have changed while the scan was waiting in the queue
+        or(eq(users.role, 'admin'), inArray(projectMembers.role, ['owner', 'editor'])),
+      ),
+    );
   return new Map(rows.map((r) => [r.id, { shared: r.sharedWith === ownerId }]));
 }
 
@@ -85,7 +99,7 @@ async function findBoundSecrets(
  * Resolves the secrets one scan may use. Users write the commands that run in a job, so every
  * injected value must be treated as readable by the user who created the scan: masking log output
  * is not a security boundary. A scanner secret is injected only when it is bound to the scanned
- * project and that user owns it or its owner currently shares it with them.
+ * project, that user may currently scan the project, and they own the secret or its owner currently shares it with them.
  */
 export async function resolveScanSecrets(
   db: Database,

@@ -223,9 +223,11 @@ export function UserManagementCard({
             <ul className="list-disc space-y-1 pl-5 text-xs text-slate-300">
               <li>ผู้ใช้จะออกจากระบบทันทีและเข้าใช้งานไม่ได้อีก</li>
               <li>
-                โปรเจกต์ {deletingUser.projectCount} รายการและกลุ่มโปรเจกต์ของผู้ใช้จะถูกลบ กู้คืนไม่ได้
+                โปรเจกต์จะยังอยู่ แต่กลุ่มโปรเจกต์ของผู้ใช้จะถูกลบและกู้คืนไม่ได้
+                {deletingUser.soleOwnerCount > 0 &&
+                  ` โปรเจกต์ ${deletingUser.soleOwnerCount} รายการจะไม่มีเจ้าของ ต้องให้ Admin ตั้งเจ้าของใหม่`}
               </li>
-              <li>ประวัติสแกนและ Credential ยังอยู่ แต่จะไม่มีเจ้าของ และเห็นเฉพาะ Admin</li>
+              <li>ประวัติสแกนยังอยู่กับโปรเจกต์ ส่วน Credential จะไม่มีเจ้าของและเห็นเฉพาะ Admin</li>
             </ul>
             {deleteError && (
               <div

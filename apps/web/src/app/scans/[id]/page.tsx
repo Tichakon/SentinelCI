@@ -14,6 +14,7 @@ import {
   type ScanJobRecord,
   type ScanRecord,
 } from '@/lib/api';
+import { canScan } from '@/lib/project-roles';
 import { EolStatusCard } from '@/components/EolStatusCard';
 import { ReadinessCard } from '@/components/ReadinessCard';
 import { formatLogEvent } from '@/lib/log-stream-format';
@@ -125,6 +126,7 @@ export default function ScanDetailPage() {
   const [toolFilter, setToolFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
+  const [mayScan, setMayScan] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [retryingDojo, setRetryingDojo] = useState(false);
   const [downloadingReport, setDownloadingReport] = useState<'html' | 'pdf' | 'csv' | null>(null);
@@ -145,6 +147,7 @@ export default function ScanDetailPage() {
       setScan(res.scan);
       setJobs(res.jobs);
       setFindings(res.findings);
+      setMayScan(canScan(res.viewer.role));
       setError(null);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -479,7 +482,7 @@ export default function ScanDetailPage() {
     }
   }
 
-  const canCancel =
+  const isActive =
     scan && (scan.status === 'queued' || scan.status === 'running');
 
   return (
@@ -575,6 +578,7 @@ export default function ScanDetailPage() {
             </a>
           )}
 
+          {mayScan && (
           <button
             type="button"
             onClick={() => void handleRetryDojo()}
@@ -583,8 +587,9 @@ export default function ScanDetailPage() {
           >
             {retryingDojo ? 'Queueing...' : 'Retry DefectDojo Sync'}
           </button>
+          )}
 
-          {canCancel && (
+          {mayScan && isActive && (
             <button
               type="button"
               onClick={() => void handleCancel()}
@@ -595,7 +600,7 @@ export default function ScanDetailPage() {
             </button>
           )}
 
-          {scan && !canCancel && (
+          {mayScan && scan && !isActive && (
             <Link
               href={`/scans/new?from=${encodeURIComponent(scan.id)}`}
               className="rounded-md bg-cyan-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-cyan-500"

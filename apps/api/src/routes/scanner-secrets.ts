@@ -12,6 +12,7 @@ import {
   type Database,
 } from '@scanner/db';
 import { findDojoCredentialIds } from '../services/bind-existing-secrets.js';
+import { denyRole, dropUnusableBindings, getProjectAccess } from '../services/project-access.js';
 import { authenticate, requireAdmin } from './auth.js';
 
 const idParamSchema = z.object({ id: z.string().uuid() });
@@ -73,9 +74,6 @@ export async function registerScannerSecretRoutes(
   db: Database,
   vaultKey: string,
 ): Promise<void> {
-  const ownProject = (projectId: string, userId: string) =>
-    and(eq(projects.id, projectId), eq(projects.createdBy, userId));
-
   app.get(
     '/api/projects/:id/scanner-secrets',
     { preHandler: authenticate },
@@ -87,10 +85,14 @@ export async function registerScannerSecretRoutes(
       const [project] = await db
         .select({ id: projects.id })
         .from(projects)
-        .where(ownProject(params.data.id, request.user.id))
+        .where(eq(projects.id, params.data.id))
         .limit(1);
-      if (!project) {
-        return reply.code(404).send({ error: 'Project not found' });
+      const access = project ? await getProjectAccess(db, project.id, request.user) : null;
+      const denied = denyRole(access?.role, 'editor', 'Project not found');
+      if (denied || !project) {
+        return reply
+          .code(denied?.code ?? 404)
+          .send(denied?.body ?? { error: 'Project not found' });
       }
       const [usable, bound] = await Promise.all([
         findUsableSecrets(db, request.user.id, vaultKey),
@@ -120,10 +122,12 @@ export async function registerScannerSecretRoutes(
         const [project] = await tx
           .select({ id: projects.id })
           .from(projects)
-          .where(ownProject(params.data.id, request.user.id))
+          .where(eq(projects.id, params.data.id))
           .for('update');
-        if (!project) {
-          return { code: 404, body: { error: 'Project not found' } };
+        const access = project ? await getProjectAccess(tx, project.id, request.user) : null;
+        const denied = denyRole(access?.role, 'editor', 'Project not found');
+        if (denied || !project) {
+          return denied ?? { code: 404, body: { error: 'Project not found' } };
         }
         const usable = await findUsableSecrets(tx, request.user.id, vaultKey);
         const chosen = usable.filter((s) => wanted.has(s.id));
@@ -137,9 +141,18 @@ export async function registerScannerSecretRoutes(
             body: { error: 'Two selected secrets set the same variable', conflicts },
           };
         }
-        await tx
-          .delete(projectScannerSecrets)
-          .where(eq(projectScannerSecrets.projectId, project.id));
+        // Selections of secrets this user cannot see belong to other members and stay
+        if (usable.length > 0) {
+          await tx.delete(projectScannerSecrets).where(
+            and(
+              eq(projectScannerSecrets.projectId, project.id),
+              inArray(
+                projectScannerSecrets.credentialId,
+                usable.map((s) => s.id),
+              ),
+            ),
+          );
+        }
         if (chosen.length > 0) {
           await tx
             .insert(projectScannerSecrets)
@@ -226,15 +239,7 @@ export async function registerScannerSecretRoutes(
             .where(
               and(eq(credentialShares.credentialId, secret.id), inArray(credentialShares.userId, removed)),
             );
-          await tx.delete(projectScannerSecrets).where(
-            and(
-              eq(projectScannerSecrets.credentialId, secret.id),
-              inArray(
-                projectScannerSecrets.projectId,
-                tx.select({ id: projects.id }).from(projects).where(inArray(projects.createdBy, removed)),
-              ),
-            ),
-          );
+          await dropUnusableBindings(tx, removed, { credentialId: secret.id });
         }
         if (userIds.length > 0) {
           await tx

@@ -11,6 +11,7 @@ import { and, eq, ne } from 'drizzle-orm';
 import { Redis } from 'ioredis';
 import {
   createDb,
+  keepBackfillingProjectOwners,
   credentials,
   decryptSecret,
   projects,
@@ -830,6 +831,8 @@ async function handleRetryDojo(
 async function main(): Promise<void> {
   const config = loadConfig();
   const { db, pool } = createDb(config.databaseUrl);
+  // Also done by the api; without it a scan queued right after an upgrade would get no secrets
+  await keepBackfillingProjectOwners(db, (message) => console.log(`[worker] ${message}`));
   const docker = createDockerClient(config.dockerProxyHost);
 
   const workerConnection = new Redis(config.redisUrl, {

@@ -13,7 +13,9 @@ import {
   type TemplateRecord,
 } from '@/lib/api';
 import { ProjectFormModal } from '@/components/ProjectFormModal';
+import { ProjectMembersCard } from '@/components/ProjectMembersCard';
 import { ProjectSecretsCard } from '@/components/ProjectSecretsCard';
+import { canScan, defaultCredentialLabel, roleLabel } from '@/lib/project-roles';
 import { toBrowsableRepoUrl } from '@/lib/repo-url';
 
 function statusBadgeClass(status: string): string {
@@ -83,7 +85,7 @@ export default function ProjectDetailPage() {
 
   async function handleDelete() {
     if (!project) return;
-    if (!window.confirm(`ยืนยันการลบโปรเจกต์ "${project.name}"? (ประวัติการสแกนเดิมจะไม่ถูกลบ)`)) {
+    if (!window.confirm(`ยืนยันการลบโปรเจกต์ "${project.name}"? โปรเจกต์จะหายจากรายการของสมาชิกทุกคน แต่ละคนจะเหลือเฉพาะประวัติสแกนที่ตัวเองสั่ง`)) {
       return;
     }
     try {
@@ -124,7 +126,10 @@ export default function ProjectDetailPage() {
               <div className="rounded-xl border border-slate-800 bg-surface-900 p-6">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div className="min-w-0 space-y-1">
-                    <h1 className="text-2xl font-bold tracking-tight text-white">{project.name}</h1>
+                    <h1 className="break-words text-2xl font-bold tracking-tight text-white">{project.name}</h1>
+                    <p className="text-xs text-slate-400">
+                      สิทธิ์ของคุณ: {project.isMember ? roleLabel(project.role) : 'Admin'}
+                    </p>
                     {repoHref ? (
                       <a
                         href={repoHref}
@@ -154,12 +159,14 @@ export default function ProjectDetailPage() {
                     )}
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <Link
-                      href={`/scans/new?projectId=${project.id}`}
-                      className="inline-flex items-center whitespace-nowrap rounded-md bg-cyan-600 px-4 py-2 text-xs font-semibold text-white hover:bg-cyan-500"
-                    >
-                      + สแกนโปรเจกต์นี้
-                    </Link>
+                    {canScan(project.role) && (
+                      <Link
+                        href={`/scans/new?projectId=${project.id}`}
+                        className="inline-flex items-center whitespace-nowrap rounded-md bg-cyan-600 px-4 py-2 text-xs font-semibold text-white hover:bg-cyan-500"
+                      >
+                        + สแกนโปรเจกต์นี้
+                      </Link>
+                    )}
                     {repoHref && (
                       <a
                         href={repoHref}
@@ -189,8 +196,9 @@ export default function ProjectDetailPage() {
                       onClick={() => setModalOpen(true)}
                       className="inline-flex items-center whitespace-nowrap rounded-md border border-slate-700 bg-surface-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-surface-700"
                     >
-                      แก้ไข
+                      {project.role === 'viewer' ? 'จัดกลุ่ม' : 'แก้ไข'}
                     </button>
+                    {project.role === 'owner' && (
                     <button
                       type="button"
                       onClick={() => void handleDelete()}
@@ -198,6 +206,7 @@ export default function ProjectDetailPage() {
                     >
                       ลบ
                     </button>
+                    )}
                   </div>
                 </div>
 
@@ -223,7 +232,7 @@ export default function ProjectDetailPage() {
                   Default Credential
                 </div>
                 <div className="mt-1 truncate text-sm font-medium text-white">
-                  {project.defaultCredentialName ?? 'ไม่ใช้ (Public)'}
+                  {defaultCredentialLabel(project)}
                 </div>
               </div>
             </div>
@@ -231,7 +240,14 @@ export default function ProjectDetailPage() {
             );
           })()}
 
-          <ProjectSecretsCard projectId={project.id} />
+          <ProjectMembersCard
+            projectId={project.id}
+            canManage={project.role === 'owner'}
+            onOwnRoleChanged={() => void loadData()}
+            onLeft={() => router.push('/projects')}
+          />
+
+          {canScan(project.role) && <ProjectSecretsCard projectId={project.id} />}
 
           {/* Scan History Table */}
           <div className="overflow-hidden rounded-xl border border-slate-800 bg-surface-900">
@@ -243,12 +259,14 @@ export default function ProjectDetailPage() {
             {scans.length === 0 ? (
               <div className="p-8 text-center text-sm text-slate-400">
                 ยังไม่มีประวัติการสแกนสำหรับโปรเจกต์นี้{' '}
-                <Link
-                  href={`/scans/new?projectId=${project.id}`}
-                  className="text-cyan-400 underline hover:text-cyan-300"
-                >
-                  เริ่มสแกนครั้งแรก
-                </Link>
+                {canScan(project.role) && (
+                  <Link
+                    href={`/scans/new?projectId=${project.id}`}
+                    className="text-cyan-400 underline hover:text-cyan-300"
+                  >
+                    เริ่มสแกนครั้งแรก
+                  </Link>
+                )}
               </div>
             ) : (
               <div className="overflow-x-auto">

@@ -1,4 +1,3 @@
-import { and, eq, ne, sql } from 'drizzle-orm';
 import {
   extractProjectNameFromUrl,
   normalizeRepoUrl,
@@ -6,11 +5,12 @@ import {
   repoUrlMatchKey,
   type Database,
 } from '@scanner/db';
+import { findScannableProject, insertOwnedProject } from './project-access.js';
 
 export type ProjectRow = typeof projects.$inferSelect;
 
 /**
- * Find a project owned by the user whose repository matches the given URL
+ * Find a project the user may scan (owner or editor) whose repository matches the given URL
  * (case-insensitive, ignoring .git / trailing slash differences).
  */
 export async function findProjectByRepoUrl(
@@ -19,20 +19,7 @@ export async function findProjectByRepoUrl(
   rawUrl: string,
   excludeId?: string,
 ): Promise<ProjectRow | null> {
-  const key = repoUrlMatchKey(rawUrl);
-  const conditions = [
-    eq(projects.createdBy, userId),
-    sql`lower(${projects.repoUrl}) = ${key}`,
-  ];
-  if (excludeId) {
-    conditions.push(ne(projects.id, excludeId));
-  }
-  const [row] = await db
-    .select()
-    .from(projects)
-    .where(and(...conditions))
-    .limit(1);
-  return row ?? null;
+  return findScannableProject(db, userId, repoUrlMatchKey(rawUrl), excludeId);
 }
 
 /**
@@ -50,17 +37,12 @@ export async function ensureProjectForRepo(
     return existing;
   }
 
-  const [inserted] = await db
-    .insert(projects)
-    .values({
-      name: extractProjectNameFromUrl(input.repoUrl),
-      repoUrl: normalizeRepoUrl(input.repoUrl),
-      defaultBranch: input.branch || 'main',
-      defaultCredentialId: input.credentialId,
-      createdBy: userId,
-    })
-    .onConflictDoNothing()
-    .returning();
+  const inserted = await insertOwnedProject(db, userId, {
+    name: extractProjectNameFromUrl(input.repoUrl),
+    repoUrl: normalizeRepoUrl(input.repoUrl),
+    defaultBranch: input.branch || 'main',
+    defaultCredentialId: input.credentialId,
+  });
 
   if (inserted) {
     return inserted;

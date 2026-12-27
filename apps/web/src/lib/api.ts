@@ -17,6 +17,7 @@ export interface AuthUser {
 
 export interface ManagedUserRecord extends AuthUser {
   projectCount: number;
+  soleOwnerCount: number;
 }
 
 export interface CredentialUsageItem {
@@ -219,7 +220,20 @@ export interface DiscoveredGitRepo {
   alreadyImported: boolean;
 }
 
+export type ProjectRole = 'owner' | 'editor' | 'viewer';
+
+export interface ProjectMember {
+  userId: string;
+  email: string;
+  role: ProjectRole;
+  createdAt: string;
+}
+
 export interface ProjectRecord {
+  /** What the signed-in user may do; admins are 'owner' everywhere. */
+  role: ProjectRole;
+  /** False for an admin who was not added to the project. */
+  isMember: boolean;
   id: string;
   name: string;
   repoUrl: string;
@@ -640,6 +654,7 @@ export const api = {
       scan: ScanRecord;
       jobs: ScanJobRecord[];
       findings: ScanFindingRecord[];
+      viewer: { role: ProjectRole; startedByViewer: boolean };
     }>(`/api/scans/${encodeURIComponent(id)}`);
   },
   getScanJobLog(id: string, jobName: string) {
@@ -974,6 +989,27 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+  },
+  listProjectMembers(id: string) {
+    return apiFetch<{ members: ProjectMember[] }>(`/api/projects/${encodeURIComponent(id)}/members`);
+  },
+  addProjectMember(id: string, email: string, role: ProjectRole) {
+    return apiFetch<{ member: ProjectMember }>(`/api/projects/${encodeURIComponent(id)}/members`, {
+      method: 'POST',
+      body: JSON.stringify({ email, role }),
+    });
+  },
+  setProjectMemberRole(id: string, userId: string, role: ProjectRole) {
+    return apiFetch<unknown>(
+      `/api/projects/${encodeURIComponent(id)}/members/${encodeURIComponent(userId)}`,
+      { method: 'PATCH', body: JSON.stringify({ role }) },
+    );
+  },
+  removeProjectMember(id: string, userId: string) {
+    return apiFetch<void>(
+      `/api/projects/${encodeURIComponent(id)}/members/${encodeURIComponent(userId)}`,
+      { method: 'DELETE' },
+    );
   },
   listProjectSecrets(id: string) {
     return apiFetch<{ secrets: ProjectScannerSecret[] }>(

@@ -1,6 +1,6 @@
 import Fastify from 'fastify';
 import jwt from '@fastify/jwt';
-import { projects, users, type Database, type UserRole } from '@scanner/db';
+import { projectMembers, users, type Database, type UserRole } from '@scanner/db';
 import type { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -52,13 +52,17 @@ function createFakeDb(store: { users: UserRow[]; projects: Array<{ createdBy: st
     },
     select: (shape?: Record<string, unknown>) => ({
       from: (table: unknown) => {
-        if (table === projects) {
+        // Owned projects per user; real counting and deletion are covered in project-members.test.ts
+        if (table === projectMembers) {
+          const owners = [...new Set(store.projects.map((p) => p.createdBy))];
           return {
-            groupBy: async () =>
-              [...new Set(store.projects.map((p) => p.createdBy))].map((createdBy) => ({
-                createdBy,
-                total: store.projects.filter((p) => p.createdBy === createdBy).length,
-              })),
+            where: () => ({
+              groupBy: async () =>
+                owners.map((userId) => {
+                  const total = store.projects.filter((p) => p.createdBy === userId).length;
+                  return { userId, total, sole: total };
+                }),
+            }),
           };
         }
         expect(table).toBe(users);
@@ -84,10 +88,14 @@ function createFakeDb(store: { users: UserRow[]; projects: Array<{ createdBy: st
         }),
       }),
     }),
-    delete: () => ({
-      where: async (c: SQL) => {
+    delete: (table: unknown) => ({
+      where: (c: SQL) => {
+        if (table === projectMembers) {
+          return { returning: async () => [] };
+        }
         const gone = new Set(match(c));
         store.users = store.users.filter((u) => !gone.has(u));
+        return Promise.resolve();
       },
     }),
   };

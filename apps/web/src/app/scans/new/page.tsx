@@ -11,6 +11,7 @@ import {
   type TemplateRecord,
   type TemplateValidationResponse,
 } from '@/lib/api';
+import { canScan } from '@/lib/project-roles';
 import { YamlEditor } from '@/components/YamlEditor';
 import { BranchPicker } from '@/components/BranchPicker';
 import {
@@ -33,6 +34,7 @@ export default function NewScanPage() {
   const router = useRouter();
 
   const [projectId, setProjectId] = useState<string | null>(null);
+  const [foreignYaml, setForeignYaml] = useState(false);
   const [projectSecretNames, setProjectSecretNames] = useState<string[] | null>(null);
   const [repoUrl, setRepoUrl] = useState('');
   const [branch, setBranch] = useState('main');
@@ -84,7 +86,7 @@ export default function NewScanPage() {
         if (!active) return;
         setCredentials(credRes.credentials);
         setTemplates(tmplRes.templates);
-        setProjects(projRes.projects);
+        setProjects(projRes.projects.filter((p) => canScan(p.role)));
 
         const searchParams = new URLSearchParams(window.location.search);
         const fromScanId = searchParams.get('from');
@@ -95,6 +97,10 @@ export default function NewScanPage() {
           try {
             const { project } = await api.getProject(fromProjectId);
             if (!active) return;
+            if (!canScan(project.role)) {
+              setError(`คุณมีสิทธิ์ดูโปรเจกต์ "${project.name}" อย่างเดียว ให้เจ้าของเพิ่มสิทธิ์เป็นผู้แก้ไขก่อนสั่งสแกน`);
+              return;
+            }
             setProjectId(project.id);
             setRepoUrl(project.repoUrl);
             setBranch(project.defaultBranch || 'main');
@@ -126,6 +132,9 @@ export default function NewScanPage() {
             if (!active) return;
             const { scan: prevScan } = prev;
             setRepoUrl(prevScan.repoUrl);
+            if (projRes.projects.some((p) => p.id === prevScan.projectId && canScan(p.role))) {
+              setProjectId(prevScan.projectId ?? null);
+            }
             setBranch(prevScan.branch);
             setIgnorePathsText(ignorePathsToText(prevScan.ignorePaths));
             setPrefilledHadIgnorePaths((prevScan.ignorePaths?.length ?? 0) > 0);
@@ -145,6 +154,7 @@ export default function NewScanPage() {
             if (prevScan.yamlOverride) {
               setYamlOverride(prevScan.yamlOverride);
               setUseYamlOverride(true);
+              setForeignYaml(!prev.viewer.startedByViewer);
             }
             setPrefillNotice(
               'กรอก Repo, Branch, Credential และ Pipeline จากการสแกนเดิมให้แล้ว ตรวจสอบก่อนกด Start Scan',
@@ -198,6 +208,10 @@ export default function NewScanPage() {
   const activeYamlForPreview = useYamlOverride
     ? yamlOverride
     : (selectedTemplate?.yamlContent ?? '');
+
+  const defaultCredentialId = projects.find((p) => p.id === projectId)?.defaultCredentialId;
+  const defaultCredentialMissing =
+    !credentialId && !!defaultCredentialId && !credentials.some((c) => c.id === defaultCredentialId);
 
   function handleProjectSelect(nextId: string) {
     setValidation(null);
@@ -327,6 +341,16 @@ export default function NewScanPage() {
         </div>
       )}
 
+      {foreignYaml && useYamlOverride && (
+        <div
+          role="alert"
+          className="rounded-lg border border-amber-500/40 bg-amber-950/30 p-4 text-sm text-amber-200"
+        >
+          YAML Override นี้มาจากสแกนของผู้ใช้อื่น ถ้ากดสแกน คำสั่งในนี้จะรันด้วย Secret และ Credential ของคุณ
+          ตรวจคำสั่งทั้งหมดก่อนกด Start Scan
+        </div>
+      )}
+
       <form onSubmit={handleStartScan} className="space-y-6">
         <div className="rounded-lg border border-slate-800 bg-surface-900 p-6 space-y-5">
           <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-300">
@@ -417,6 +441,11 @@ export default function NewScanPage() {
                     </option>
                   ))}
               </select>
+              {defaultCredentialMissing && (
+                <p className="mt-1.5 text-xs text-amber-200">
+                  Credential เริ่มต้นของโปรเจกต์เป็นของสมาชิกคนอื่น ถ้าเป็น Private Repo ให้เลือก Credential ของคุณเอง
+                </p>
+              )}
               <p className="mt-1.5 break-words text-[11px] leading-relaxed text-slate-400">
                 {projectId ? (
                   projectSecretNames && (

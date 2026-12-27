@@ -1,14 +1,16 @@
 import type { FastifyInstance } from 'fastify';
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   credentials,
   decryptSecret,
   parseGitPatPayload,
+  projectMembers,
   projects,
   repoUrlMatchKey,
   type Database,
 } from '@scanner/db';
+import { SCANNING_ROLES } from '../services/project-access.js';
 import { authenticate, canAccessOwnedResource } from './auth.js';
 import {
   listRemoteBranches,
@@ -137,7 +139,13 @@ export async function registerGitRoutes(
         const existingProjects = await db
           .select({ repoUrl: projects.repoUrl })
           .from(projects)
-          .where(eq(projects.createdBy, request.user.id));
+          .innerJoin(projectMembers, eq(projectMembers.projectId, projects.id))
+          .where(
+            and(
+              eq(projectMembers.userId, request.user.id),
+              inArray(projectMembers.role, SCANNING_ROLES),
+            ),
+          );
 
         const existingKeys = new Set<string>();
         for (const p of existingProjects) {

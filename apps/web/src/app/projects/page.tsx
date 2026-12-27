@@ -16,6 +16,7 @@ import {
   ProjectGroupManagerModal,
 } from '@/components/ProjectGroupManagerModal';
 import { GitImportModal } from '@/components/GitImportModal';
+import { canScan, defaultCredentialLabel, roleLabel } from '@/lib/project-roles';
 import { toBrowsableRepoUrl } from '@/lib/repo-url';
 
 function statusBadgeClass(status: string): string {
@@ -108,7 +109,7 @@ export default function ProjectsPage() {
   }, [projects, search, selectedGroupId]);
 
   async function handleDelete(project: ProjectRecord) {
-    if (!window.confirm(`ยืนยันการลบโปรเจกต์ "${project.name}"? (ประวัติการสแกนเดิมจะไม่ถูกลบ)`)) {
+    if (!window.confirm(`ยืนยันการลบโปรเจกต์ "${project.name}"? โปรเจกต์จะหายจากรายการของสมาชิกทุกคน แต่ละคนจะเหลือเฉพาะประวัติสแกนที่ตัวเองสั่ง`)) {
       return;
     }
     setDeletingId(project.id);
@@ -300,6 +301,11 @@ export default function ProjectsPage() {
                         >
                           {project.name}
                         </Link>
+                        {(!project.isMember || project.role !== 'owner') && (
+                          <span className="inline-flex shrink-0 items-center rounded-full bg-slate-800 px-2 py-0.5 text-[11px] text-slate-300">
+                            {project.isMember ? roleLabel(project.role) : 'ของผู้ใช้อื่น'}
+                          </span>
+                        )}
                         {project.groupName && (
                           <span
                             className={`inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[10px] font-medium ${groupBadgeClass(
@@ -362,7 +368,7 @@ export default function ProjectsPage() {
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-slate-400">Credential:</span>
                       <span className="truncate text-slate-200">
-                        {project.defaultCredentialName ?? 'ไม่ใช้ (Public)'}
+                        {defaultCredentialLabel(project)}
                       </span>
                     </div>
                   </div>
@@ -408,12 +414,14 @@ export default function ProjectsPage() {
                 {/* Actions */}
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-3">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Link
-                      href={`/scans/new?projectId=${project.id}`}
-                      className="rounded-md bg-cyan-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-cyan-500"
-                    >
-                      สแกนทันที
-                    </Link>
+                    {canScan(project.role) && (
+                      <Link
+                        href={`/scans/new?projectId=${project.id}`}
+                        className="rounded-md bg-cyan-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-cyan-500"
+                      >
+                        สแกนทันที
+                      </Link>
+                    )}
                     <Link
                       href={`/projects/${project.id}`}
                       className="rounded-md border border-slate-700 bg-surface-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-surface-700"
@@ -430,8 +438,9 @@ export default function ProjectsPage() {
                       }}
                       className="rounded px-2 py-1 text-xs text-slate-400 hover:bg-surface-800 hover:text-white"
                     >
-                      แก้ไข
+                      {project.role === 'viewer' ? 'จัดกลุ่ม' : 'แก้ไข'}
                     </button>
+                    {project.role === 'owner' && (
                     <button
                       type="button"
                       disabled={deletingId === project.id}
@@ -440,6 +449,7 @@ export default function ProjectsPage() {
                     >
                       ลบ
                     </button>
+                    )}
                   </div>
                 </div>
               </div>
