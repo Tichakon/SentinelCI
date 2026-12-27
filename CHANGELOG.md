@@ -24,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - User management for admins, self-service password change, and claiming of ownerless credentials in `/settings`.
 - `rotate-vault-key` script to change `VAULT_MASTER_KEY` without losing stored credentials, and the `TRUST_PROXY` and `ALLOW_INSECURE_DEFAULTS` settings.
 
+### Fixed
+- Members can scan with a YAML override. The YAML is stored with the scan instead of as a shared template, and "scan again" restores it (issue 041).
+
 ### Upgrade notes
 - **Before updating**, set a private `JWT_SECRET` (32+ characters) and `VAULT_MASTER_KEY` in `.env`. If the vault still uses the default key, follow "Changing VAULT_MASTER_KEY" in `docs/DEPLOYMENT.md`; replacing it directly makes stored credentials unreadable.
 - Behind a reverse proxy, set `TRUST_PROXY`.

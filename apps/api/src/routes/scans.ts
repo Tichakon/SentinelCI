@@ -55,6 +55,13 @@ const createScanSchema = z.object({
   branch: z.string().min(1).max(120).default('main'),
   templateId: z.string().uuid().optional().nullable(),
   credentialId: z.string().uuid().optional().nullable(),
+  // Pipeline for this scan only. Runs under the same policy as a repository's own .gitlab-ci.yml
+  yamlOverride: z
+    .string()
+    .max(200_000)
+    .refine((v) => v.trim().length > 0, 'YAML override is empty')
+    .optional()
+    .nullable(),
   // Omitted/null = use the project's default; [] = clone everything
   ignorePaths: z.array(z.string().max(1000)).max(200).optional().nullable(),
 });
@@ -150,6 +157,7 @@ export async function registerScanRoutes(
           repoUrl: safeRepoUrl,
           branch: parsed.data.branch.trim(),
           templateId: parsed.data.templateId ?? null,
+          yamlOverride: parsed.data.yamlOverride ?? null,
           credentialId: parsed.data.credentialId ?? null,
           ignorePaths: effectiveIgnorePaths,
           status: 'queued',

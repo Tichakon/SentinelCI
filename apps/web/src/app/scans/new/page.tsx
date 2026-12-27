@@ -142,8 +142,12 @@ export default function NewScanPage() {
             ) {
               setSelectedTemplateId(prevScan.templateId);
             }
+            if (prevScan.yamlOverride) {
+              setYamlOverride(prevScan.yamlOverride);
+              setUseYamlOverride(true);
+            }
             setPrefillNotice(
-              'กรอก Repo, Branch, Credential และ Template จากการสแกนเดิมให้แล้ว ตรวจสอบก่อนกด Start Scan',
+              'กรอก Repo, Branch, Credential และ Pipeline จากการสแกนเดิมให้แล้ว ตรวจสอบก่อนกด Start Scan',
             );
           } catch (err) {
             if (!active) return;
@@ -251,20 +255,13 @@ export default function NewScanPage() {
       setError('Repository Git URL is required.');
       return;
     }
+    if (useYamlOverride && !yamlOverride.trim()) {
+      setError('กรอก YAML Override หรือปิดตัวเลือกนี้เพื่อใช้ Template');
+      return;
+    }
 
     setSubmitting(true);
     try {
-      let templateIdToUse: string | null = selectedTemplateId || null;
-
-      if (useYamlOverride && yamlOverride.trim()) {
-        const createdTemplate = await api.createTemplate({
-          folderPath: '/overrides',
-          name: `override-${Date.now()}.yml`,
-          yamlContent: yamlOverride,
-        });
-        templateIdToUse = createdTemplate.template.id;
-      }
-
       const parsedIgnorePaths = parseIgnorePathsText(ignorePathsText);
       const ignorePathsPayload =
         parsedIgnorePaths.length > 0
@@ -277,7 +274,8 @@ export default function NewScanPage() {
         projectId,
         repoUrl: repoUrl.trim(),
         branch: branch.trim() || 'main',
-        templateId: templateIdToUse,
+        templateId: selectedTemplateId || null,
+        ...(useYamlOverride ? { yamlOverride } : {}),
         credentialId: credentialId || null,
         ...(ignorePathsPayload !== undefined ? { ignorePaths: ignorePathsPayload } : {}),
       });

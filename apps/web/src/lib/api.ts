@@ -121,6 +121,7 @@ export interface ScanRecord {
   templateId: string | null;
   credentialId?: string | null;
   ignorePaths?: string[] | null;
+  yamlOverride?: string | null;
   mergedYaml: string | null;
   status: string;
   summaryCountsJson: ScanSummaryCounts | null;
@@ -649,6 +650,7 @@ export const api = {
     repoUrl: string;
     branch: string;
     templateId?: string | null;
+    yamlOverride?: string | null;
     credentialId?: string | null;
     ignorePaths?: string[];
   }) {

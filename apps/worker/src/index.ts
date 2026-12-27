@@ -17,7 +17,6 @@ import {
   scanJobs,
   scans,
   systemPolicies,
-  templates,
   type Database,
   type DefectDojoConfig,
 } from '@scanner/db';
@@ -57,11 +56,11 @@ import {
   resetScanJobsForRun,
   SCAN_CANCEL_CHANNEL,
 } from './lifecycle.js';
+import { loadPipelineYaml } from './pipeline-source.js';
 import { describeScanSecrets, extractTokenFromPayload, resolveScanSecrets } from './scan-secrets.js';
 import { extractSonarQubeUrlFromLog, toProjectSlug } from './sonarqube.js';
 import {
   createSafeLocalFileResolver,
-  resolveSafeWorkspaceFile,
 } from './workspace-files.js';
 import { makeWorkspaceWritable } from './workspace-permissions.js';
 import type Docker from 'dockerode';
@@ -360,31 +359,7 @@ async function handleRunScan(
       );
     }
 
-    let rawYaml: string;
-    if (scan.templateId) {
-      const [tpl] = await db
-        .select()
-        .from(templates)
-        .where(eq(templates.id, scan.templateId))
-        .limit(1);
-      if (!tpl) {
-        throw new Error(`Referenced template ${scan.templateId} was not found`);
-      }
-      rawYaml = tpl.yamlContent;
-    } else {
-      const safeCiPath = resolveSafeWorkspaceFile(workspaceDir, '.gitlab-ci.yml');
-      if (!safeCiPath) {
-        throw new Error(
-          'No template selected and .gitlab-ci.yml was not found in repository',
-        );
-      }
-      try {
-        rawYaml = await readFile(safeCiPath, 'utf8');
-      } catch {
-        throw new Error('No template selected and .gitlab-ci.yml was not found in repository');
-      }
-    }
-
+    const rawYaml = await loadPipelineYaml(db, scan, workspaceDir);
     const pipeline = parseGitLabCI(rawYaml, {
       resolveLocalFile: createSafeLocalFileResolver(workspaceDir),
     });
