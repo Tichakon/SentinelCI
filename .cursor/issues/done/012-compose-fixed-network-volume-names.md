@@ -33,3 +33,9 @@ Podman/Docker ยังสร้าง volume ชื่อ `security_...` เป
 - clone ลงโฟลเดอร์ชื่อใดก็ได้ แล้ว `docker compose up -d --build` สแกนผ่านโดยไม่ต้องตั้ง `JOB_NETWORK_NAME` / `WORKSPACE_VOLUME_NAME`
 - อัปเดต `docs/DEPLOYMENT.md` (หัวข้อ 4 และตารางแก้ปัญหา) ให้ตรง
 - `npm test` + `npm run typecheck` ผ่าน, ตรวจสแกนจริง
+
+## สิ่งที่ทำ (ปิด 2026-12-27)
+- `docker-compose.yml` ใช้ชื่อ `<ชื่อโปรเจกต์>_scanner_jobs` / `_scanner_workspaces` จาก `COMPOSE_PROJECT_NAME` ทั้งฝั่ง network/volume และค่าที่ส่งให้ worker
+- ไม่ล็อกชื่อตายตัวตามข้อเสนอเดิม เพราะถ้ารันสองชุดบนเครื่องเดียวกันจะใช้ network และ workspace ร่วมกัน
+- ชุดที่อยู่ในโฟลเดอร์ `security` ได้ชื่อเดิม ไม่ต้องสร้าง network/volume ใหม่ และ `scanner_jobs` ยังเป็น `internal: true`
+- ทดสอบ: โปรเจกต์ชื่ออื่นที่ไม่ตั้ง 2 ค่านี้ สแกนผ่าน

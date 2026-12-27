@@ -51,7 +51,8 @@ git clone https://github.com/Tichakon/SentinelCI.git security
 cd security
 ```
 
-> **สำคัญ:** ควร clone ลงโฟลเดอร์ชื่อ `security` หรือกำหนดค่า `JOB_NETWORK_NAME` และ `WORKSPACE_VOLUME_NAME` ตามชื่อโปรเจกต์ Compose ที่ได้ (ดูหัวข้อ 4) เพราะค่าเริ่มต้นของ worker ตั้งชื่อเครือข่ายและ volume ไว้เป็น `security_...` และ Docker จะใช้ชื่อโฟลเดอร์เป็น prefix ของชื่อ network/volume
+> clone ลงโฟลเดอร์ชื่อใดก็ได้ Docker ใช้ชื่อโฟลเดอร์นำหน้าชื่อ network/volume และ worker ใช้ชื่อเดียวกันนั้นให้เอง
+> แต่ถ้าเปลี่ยนชื่อโฟลเดอร์หลังติดตั้งแล้ว Docker จะเริ่มฐานข้อมูลใหม่ที่ว่างเปล่า (ข้อมูลเดิมยังอยู่ใน volume ชื่อเก่า) ให้ตั้ง `COMPOSE_PROJECT_NAME` ใน `.env` เป็นชื่อเดิม
 
 ---
 
@@ -91,8 +92,8 @@ cp .env.example .env
 | `WORKER_CONCURRENCY` | `2` | จำนวนงานสแกนที่รันพร้อมกันต่อ worker ปรับตาม CPU/RAM |
 | `WORKSPACE_ORPHAN_MAX_AGE_HOURS` | `6` | อายุขั้นต่ำ (ชั่วโมง) ของโฟลเดอร์ `scanner-ws-*` ที่ค้างก่อนถูก worker กวาดทิ้งในรอบรายชั่วโมง (ตอน worker เริ่มระบบจะกวาดทันทีเฉพาะสแกนที่ไม่ได้อยู่สถานะ `running`/`queued`) |
 | `ARTIFACT_RETENTION_DAYS` | `0` | จำนวนวันเก็บไฟล์ Artifacts ใต้ `/app/artifacts/<scanId>/` (`0` = ไม่ลบอัตโนมัติ); เมื่อเปิดใช้งาน ระบบจะ **ไม่ลบ** ผลสแกนล่าสุดที่สำเร็จของแต่ละโปรเจกต์ และไม่ลบงานที่กำลังรันอยู่ |
-| `JOB_NETWORK_NAME` | `security_scanner_jobs` | ชื่อ Docker network ที่ Job Container ใช้ (แยกออกจาก `scanner_internal` ที่มี `docker-proxy`/DB/Redis) ต้องเป็น `<ชื่อโปรเจกต์>_scanner_jobs` |
-| `WORKSPACE_VOLUME_NAME` | `security_scanner_workspaces` | ชื่อ Docker volume ของ workspace ต้องเป็น `<ชื่อโปรเจกต์>_scanner_workspaces` |
+| `JOB_NETWORK_NAME` | `<ชื่อโปรเจกต์>_scanner_jobs` | ชื่อ Docker network ที่ Job Container ใช้ (แยกออกจาก `scanner_internal` ที่มี `docker-proxy`/DB/Redis) ปกติไม่ต้องตั้ง |
+| `WORKSPACE_VOLUME_NAME` | `<ชื่อโปรเจกต์>_scanner_workspaces` | ชื่อ Docker volume ของ workspace ปกติไม่ต้องตั้ง |
 | `DD_*`, `DEFECTDOJO_PORT` | ค่าทดสอบ | ใช้เฉพาะ profile `dev-dojo` |
 | `SONARQUBE_PORT` | `9000` | ใช้เฉพาะ profile `dev-sonar` |
 
@@ -102,12 +103,7 @@ cp .env.example .env
 docker compose config --format json | grep '"name"' | head -1
 ```
 
-ถ้าชื่อไม่ใช่ `security` ให้ตั้งใน `.env` เช่น ถ้าชื่อโปรเจกต์คือ `sentinel`
-
-```env
-JOB_NETWORK_NAME=sentinel_scanner_jobs
-WORKSPACE_VOLUME_NAME=sentinel_scanner_workspaces
-```
+ถ้าเคยตั้ง `JOB_NETWORK_NAME` / `WORKSPACE_VOLUME_NAME` ไว้ใน `.env` ใช้ต่อได้ หรือจะลบออกก็ได้
 
 > **หมายเหตุ:** `.env.example` ยังมี `DEFECTDOJO_URL=http://localhost:8080` ซึ่งไม่ตรงกับพอร์ตของ profile `dev-dojo` (`8081`) และ `SONAR_HOST_URL` ไม่ได้ถูกส่งผ่าน `docker-compose.yml` ค่า URL จริงของ SonarQube ที่ worker ใช้คือ `SONARQUBE_PUBLIC_URL` ควรตรวจค่าให้ตรงกับระบบจริงก่อนใช้งาน
 
@@ -286,7 +282,7 @@ docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -
 | `api` หรือ `worker` รีสตาร์ตซ้ำ และ log ขึ้น `Cannot start` | ค่าลับใน `.env` ว่างหรือเป็นค่าเริ่มต้น | ตั้งค่าตามหัวข้อ 4 ถ้ามีข้อมูลเดิมให้เปลี่ยน `VAULT_MASTER_KEY` ตามหัวข้อ 10 |
 | เข้าสู่ระบบแล้วขึ้นว่าลองหลายครั้งเกินไป | ใส่รหัสผิดเกินกำหนด | รอตามเวลาที่แจ้ง (ไม่เกิน 15 นาที) ถ้าเกิดกับหลายคนพร้อมกันให้ตั้ง `TRUST_PROXY` |
 | หน้าเว็บเรียก API ไม่ได้ (Network error) | `NEXT_PUBLIC_API_URL` ไม่ตรงกับ URL ที่เบราว์เซอร์ใช้ หรือยังไม่ build ใหม่ | แก้ `.env` แล้ว `docker compose up -d --build web` |
-| งานสแกนล้มเหลวตั้งแต่เริ่ม เกี่ยวกับ network หรือ volume | `JOB_NETWORK_NAME` / `WORKSPACE_VOLUME_NAME` ไม่ตรงกับชื่อโปรเจกต์ | ทำตามหัวข้อ 4 |
+| งานสแกนล้มเหลวตั้งแต่เริ่ม เกี่ยวกับ network หรือ volume | `docker-compose.yml` เป็นรุ่นเก่า หรือยังไม่ได้สร้าง container ใหม่ | อัปเดตโค้ดแล้ว `docker compose up -d` |
 | `egress-proxy` รีสตาร์ตซ้ำ | รอไฟล์ Allowlist ยังไม่มีข้อมูล (รอ 60 วินาทีแล้ว timeout) | ดู `docker compose logs egress-proxy` และตรวจว่า `api` เขียนไฟล์ได้ |
 | `worker` ดึง Docker ไม่ได้ | `docker-proxy` ยังไม่พร้อม หรือ socket ไม่ถูก mount | ดู `docker compose logs docker-proxy` |
 | ส่งผลไป DefectDojo ไม่ได้ | `DEFECTDOJO_URL` หรือ Token ผิด | ตรวจค่าใน `.env` แล้วรีสตาร์ต `api` |
@@ -304,7 +300,6 @@ docker compose logs --tail=200 api worker egress-proxy
 - [ ] เปลี่ยน `VAULT_MASTER_KEY`, `JWT_SECRET`, `POSTGRES_PASSWORD` แล้ว และเก็บสำรองไว้ในที่ปลอดภัย
 - [ ] สมัครบัญชี `admin` แรกแล้ว และ `ALLOW_REGISTRATION` เป็น `false`
 - [ ] ตั้ง `NEXT_PUBLIC_API_URL` เป็น URL จริง และ build `web` ใหม่แล้ว
-- [ ] ตั้ง `JOB_NETWORK_NAME` และ `WORKSPACE_VOLUME_NAME` ให้ตรงกับชื่อโปรเจกต์
 - [ ] ตั้งค่า `DEFECTDOJO_URL`, `DEFECTDOJO_API_TOKEN`, `SONARQUBE_PUBLIC_URL` ตามระบบจริง
 - [ ] รัน `drizzle-kit push` สำเร็จ และ `/api/health` ตอบสนอง
 - [ ] ตั้ง HTTPS ผ่าน Reverse Proxy แล้ว ตั้ง `TRUST_PROXY` และปิดพอร์ต `4000` จากภายนอก
