@@ -2,6 +2,7 @@ import {
   credentials,
   credentialShares,
   encryptSecret,
+  projectMembers,
   projects,
   projectScannerSecrets,
   users,
@@ -32,6 +33,7 @@ async function addProject(createdBy: string, name = 'p') {
     .insert(projects)
     .values({ name, repoUrl: `https://example.com/${name}`, createdBy })
     .returning();
+  await db.insert(projectMembers).values({ projectId: row!.id, userId: createdBy, role: 'owner' });
   return row!.id;
 }
 
@@ -101,6 +103,26 @@ describe('resolveScanSecrets', () => {
     await bind(projectB, secretA);
     expect((await resolve({ scanOwnerId: userB, projectId: projectA })).scannerEnv).toEqual({});
     expect((await resolve({ scanOwnerId: userB, projectId: projectB })).scannerEnv).toEqual({});
+  });
+
+  it('gives each scan only the secrets of the person who started it, if they may still scan', async () => {
+    await bind(projectA, await addCredential(userA, { A: 'of-a' }), await addCredential(userB, { B: 'of-b' }));
+    const run = async (scanOwnerId: string) =>
+      (await resolve({ scanOwnerId, projectId: projectA })).scannerEnv;
+    const setRole = (role: 'editor' | 'viewer') =>
+      db.update(projectMembers).set({ role }).where(eq(projectMembers.userId, userB));
+    await db.insert(projectMembers).values({ projectId: projectA, userId: userB, role: 'editor' });
+    expect(await run(userA)).toEqual({ A: 'of-a' });
+    expect(await run(userB)).toEqual({ B: 'of-b' });
+
+    await setRole('viewer');
+    expect(await run(userB)).toEqual({});
+    await setRole('editor');
+    await db.delete(projectMembers).where(eq(projectMembers.userId, userB));
+    expect(await run(userB)).toEqual({});
+
+    await db.update(users).set({ role: 'admin' }).where(eq(users.id, userB));
+    expect(await run(userB)).toEqual({ B: 'of-b' });
   });
 
   it('injects a shared secret only while it is shared with the scan owner and has an owner', async () => {

@@ -68,6 +68,12 @@ export function ProjectFormModal({
 
   if (!open) return null;
 
+  // A new project belongs to its creator; an admin edits other people's projects as owner
+  const role = editingProject?.role ?? 'owner';
+  const groupOnly = role === 'viewer';
+  const canGroup = editingProject?.isMember ?? true;
+  const credentialUsable = credentials.some((c) => c.id === defaultCredentialId);
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -79,18 +85,19 @@ export function ProjectFormModal({
 
     setSubmitting(true);
     try {
+      const group = canGroup ? { groupId: groupId || null } : {};
       const payload = {
         name: name.trim() || undefined,
         repoUrl: repoUrl.trim(),
         defaultBranch: defaultBranch.trim() || 'main',
         defaultTemplateId: defaultTemplateId || null,
         defaultCredentialId: defaultCredentialId || null,
-        groupId: groupId || null,
+        ...group,
         ignorePaths: parseIgnorePathsText(ignorePathsText),
       };
 
       const res = editingProject
-        ? await api.updateProject(editingProject.id, payload)
+        ? await api.updateProject(editingProject.id, groupOnly ? group : payload)
         : await api.createProject(payload);
 
       onSaved(res.project);
@@ -107,7 +114,7 @@ export function ProjectFormModal({
       <div className="flex max-h-[92vh] w-full max-w-lg flex-col rounded-xl border border-slate-700 bg-surface-900 shadow-2xl">
         <div className="flex shrink-0 items-center justify-between border-b border-slate-800 px-5 py-4">
           <h2 className="text-base font-semibold text-white">
-            {editingProject ? 'แก้ไขโปรเจกต์' : 'สร้างโปรเจกต์ใหม่'}
+            {groupOnly ? 'จัดกลุ่มโปรเจกต์' : editingProject ? 'แก้ไขโปรเจกต์' : 'สร้างโปรเจกต์ใหม่'}
           </h2>
           <button
             type="button"
@@ -126,6 +133,8 @@ export function ProjectFormModal({
             </div>
           )}
 
+          {!groupOnly && (
+          <>
           <div>
             <label className="mb-1.5 block text-xs font-medium text-slate-300">
               ชื่อโปรเจกต์ (ไม่บังคับ — ถ้าเว้นว่างจะดึงจากชื่อ Repo)
@@ -149,20 +158,30 @@ export function ProjectFormModal({
               placeholder="https://github.com/org/repo.git"
               value={repoUrl}
               onChange={(e) => setRepoUrl(e.target.value)}
+              readOnly={role !== 'owner'}
               className="w-full rounded-md border border-slate-700 bg-surface-950 px-3 py-2 font-mono text-sm text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
             />
             <p className="mt-1 text-[11px] text-slate-400">
-              ระบบจะ normalize URL อัตโนมัติ (เช่นตัด <code>.git</code> ท้าย URL) เพื่อไม่ให้ซ้ำซ้อน
+              {role === 'owner' ? (
+                <>
+                  ระบบจะ normalize URL อัตโนมัติ (เช่นตัด <code>.git</code> ท้าย URL) เพื่อไม่ให้ซ้ำซ้อน
+                </>
+              ) : (
+                'เฉพาะเจ้าของโปรเจกต์เปลี่ยน URL ได้'
+              )}
             </p>
           </div>
+          </>
+          )}
 
           <div>
             <label className="mb-1.5 block text-xs font-medium text-slate-300">
-              Project Group
+              Project Group (เห็นเฉพาะคุณ)
             </label>
             <select
               value={groupId}
               onChange={(e) => setGroupId(e.target.value)}
+              disabled={!canGroup}
               className="w-full rounded-md border border-slate-700 bg-surface-950 px-3 py-2 text-sm text-white focus:border-cyan-500 focus:outline-none"
             >
               <option value="">ไม่จัดกลุ่ม (Ungrouped)</option>
@@ -172,15 +191,20 @@ export function ProjectFormModal({
                 </option>
               ))}
             </select>
+            {!canGroup && (
+              <p className="mt-1 text-[11px] text-slate-400">เพิ่มตัวเองเป็นสมาชิกก่อนจึงจะจัดกลุ่มได้</p>
+            )}
           </div>
 
+          {!groupOnly && (
+          <>
           <div>
             <label className="mb-1.5 block text-xs font-medium text-slate-300">
               Default Branch
             </label>
             <BranchPicker
               repoUrl={repoUrl}
-              credentialId={defaultCredentialId}
+              credentialId={credentialUsable ? defaultCredentialId : ''}
               value={defaultBranch}
               onChange={setDefaultBranch}
             />
@@ -216,6 +240,9 @@ export function ProjectFormModal({
                 className="w-full rounded-md border border-slate-700 bg-surface-950 px-3 py-2 text-sm text-white focus:border-cyan-500 focus:outline-none"
               >
                 <option value="">Public repo (ไม่ใช้ Credential)</option>
+                {defaultCredentialId && !credentialUsable && (
+                  <option value={defaultCredentialId}>ของสมาชิกคนอื่น (คุณใช้สแกนไม่ได้)</option>
+                )}
                 {credentials
                   .filter((c) => c.type !== 'scanner_secret' || c.id === defaultCredentialId)
                   .map((c) => (
@@ -233,6 +260,8 @@ export function ProjectFormModal({
             value={ignorePathsText}
             onChange={setIgnorePathsText}
           />
+          </>
+          )}
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-slate-800 px-5 py-3.5">

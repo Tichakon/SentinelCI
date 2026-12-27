@@ -1,6 +1,7 @@
 import { index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 export type UserRole = 'admin' | 'member';
+export type ProjectRole = 'owner' | 'editor' | 'viewer';
 export type CredentialType = 'git_pat' | 'git_ssh' | 'scanner_secret';
 
 export interface ScanSummaryCounts {
@@ -136,16 +137,39 @@ export const projects = pgTable(
     defaultCredentialId: uuid('default_credential_id').references(() => credentials.id, {
       onDelete: 'set null',
     }),
+    // Legacy: groups are personal and live in project_members.group_id; read only by the owner backfill
     groupId: uuid('group_id').references(() => projectGroups.id, {
       onDelete: 'set null',
     }),
     // Repo paths skipped at clone time (sparse-checkout); default for new scans of this project
     ignorePaths: jsonb('ignore_paths').$type<string[]>(),
-    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'cascade' }),
+    // Always a current owner or null; access is decided by project_members, never by this column
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [uniqueIndex('projects_user_repo_url_uidx').on(table.createdBy, table.repoUrl)],
+);
+
+/** Who may use a project. Admins can use every project without a row here. */
+export const projectMembers = pgTable(
+  'project_members',
+  {
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    role: text('role').$type<ProjectRole>().notNull(),
+    // The member's own group for this project; other members do not see it
+    groupId: uuid('group_id').references(() => projectGroups.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.projectId, table.userId] }),
+    index('project_members_user_idx').on(table.userId),
+  ],
 );
 
 /** Scanner secrets a project's scans receive. Nothing is injected unless it is listed here. */

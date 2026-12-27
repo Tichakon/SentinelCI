@@ -26,7 +26,12 @@ const components = {
     />
   ),
   h3: (props: React.ComponentProps<'h3'>) => (
-    <h3 className="mb-2 mt-6 text-base font-semibold text-cyan-300" {...props} />
+    // The id lets links inside the guide reach a plain-text heading
+    <h3
+      id={typeof props.children === 'string' ? props.children.toLowerCase().replaceAll(' ', '-') : undefined}
+      className="mb-2 mt-6 scroll-mt-4 text-base font-semibold text-cyan-300"
+      {...props}
+    />
   ),
   p: (props: React.ComponentProps<'p'>) => (
     <p className="my-3 leading-relaxed text-slate-300" {...props} />

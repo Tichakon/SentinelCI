@@ -4,6 +4,7 @@ import {
   credentials,
   credentialShares,
   encryptSecret,
+  projectMembers,
   projects,
   projectScannerSecrets,
   systemPolicies,
@@ -39,6 +40,7 @@ async function addProject(owner: Actor, name = 'p') {
     .insert(projects)
     .values({ name, repoUrl: `https://example.com/${name}`, createdBy: owner.id })
     .returning();
+  await db.insert(projectMembers).values({ projectId: row!.id, userId: owner.id, role: 'owner' });
   return row!.id;
 }
 
@@ -109,12 +111,12 @@ describe('project scanner secrets', () => {
     expect(await bindings()).toEqual([]);
   });
 
-  it("hides other users' projects, even from an admin", async () => {
+  it("hides other users' projects; an admin gets in but is offered only their own secrets", async () => {
     const project = await addProject(alice);
-    for (const actor of [bob, admin]) {
-      expect((await list(actor, project)).status).toBe(404);
-      expect((await bind(actor, project)).status).toBe(404);
-    }
+    await addSecret(alice, 'Of Alice', { A: '1' });
+    expect((await list(bob, project)).status).toBe(404);
+    expect((await bind(bob, project)).status).toBe(404);
+    expect((await list(admin, project)).body.secrets).toEqual([]);
   });
 
   it('rejects secrets the user may not use and keeps the previous selection', async () => {

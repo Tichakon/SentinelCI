@@ -6,6 +6,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import jwt from '@fastify/jwt';
 import {
   credentials,
+  projectMembers,
   projects,
   scanFindings,
   scanJobs,
@@ -148,6 +149,11 @@ function createFakeDb(store: FakeStore): Database {
     if (table === credentials) {
       if (ids.length === 0) return [...store.credentials];
       return store.credentials.filter((c) => ids.includes(c.id));
+    }
+    if (table === projectMembers) {
+      return store.projects
+        .filter((p) => ids.includes(p.id) && p.createdBy !== null && ids.includes(p.createdBy))
+        .map(() => ({ role: 'owner', groupId: null }));
     }
     if (table === projects) {
       if (ids.length === 0) return [...store.projects];

@@ -12,7 +12,13 @@ import {
   scans,
   type Database,
 } from '@scanner/db';
-import { authenticate, canAccessOwnedResource, isAdmin } from './auth.js';
+import {
+  denyRole,
+  getProjectAccess,
+  getScanRole,
+  visibleScans,
+} from '../services/project-access.js';
+import { authenticate, canAccessOwnedResource } from './auth.js';
 import { validateGitUrl } from '../services/git-sync.js';
 import { ensureProjectForRepo } from '../services/project-resolver.js';
 import { parseIgnorePaths } from '../services/ignore-paths.js';
@@ -123,10 +129,15 @@ export async function registerScanRoutes(
         const [proj] = await db
           .select({ id: projects.id, repoUrl: projects.repoUrl, ignorePaths: projects.ignorePaths })
           .from(projects)
-          .where(and(eq(projects.id, parsed.data.projectId), eq(projects.createdBy, request.user.id)))
+          .where(eq(projects.id, parsed.data.projectId))
           .limit(1);
-        if (!proj) {
+        const access = proj ? await getProjectAccess(db, proj.id, request.user) : null;
+        if (!proj || !access) {
           return reply.code(400).send({ error: 'Selected project not found' });
+        }
+        const denied = denyRole(access.role, 'editor', 'Selected project not found');
+        if (denied) {
+          return reply.code(denied.code).send(denied.body);
         }
         if (repoUrlMatchKey(proj.repoUrl) !== repoUrlMatchKey(safeRepoUrl)) {
           return reply.code(400).send({
@@ -175,16 +186,12 @@ export async function registerScanRoutes(
     '/api/scans',
     { preHandler: authenticate },
     async (request, reply) => {
-      const scanQuery = db.select().from(scans);
-      const rawRows = isAdmin(request.user)
-        ? await scanQuery.orderBy(desc(scans.createdAt)).limit(100)
-        : await scanQuery
-            .where(eq(scans.createdBy, request.user.id))
-            .orderBy(desc(scans.createdAt))
-            .limit(100);
-      const rows = rawRows.filter((row) =>
-        canAccessOwnedResource(row.createdBy, request.user),
-      );
+      const rows = await db
+        .select()
+        .from(scans)
+        .where(visibleScans(db, request.user))
+        .orderBy(desc(scans.createdAt))
+        .limit(100);
       return reply.send({ scans: rows });
     },
   );
@@ -204,8 +211,10 @@ export async function registerScanRoutes(
         .where(eq(scans.id, params.data.id))
         .limit(1);
 
-      if (!scan || !canAccessOwnedResource(scan.createdBy, request.user)) {
-        return reply.code(404).send({ error: 'Scan not found' });
+      const role = scan ? await getScanRole(db, scan, request.user) : null;
+      const denied = denyRole(role, 'viewer', 'Scan not found');
+      if (denied || !scan) {
+        return reply.code(denied?.code ?? 404).send(denied?.body ?? { error: 'Scan not found' });
       }
 
       const [jobs, findings] = await Promise.all([
@@ -217,7 +226,12 @@ export async function registerScanRoutes(
         db.select().from(scanFindings).where(eq(scanFindings.scanId, scan.id)),
       ]);
 
-      return reply.send({ scan, jobs, findings });
+      return reply.send({
+        scan,
+        jobs,
+        findings,
+        viewer: { role, startedByViewer: scan.createdBy === request.user.id },
+      });
     },
   );
 
@@ -236,8 +250,13 @@ export async function registerScanRoutes(
         .where(eq(scans.id, params.data.id))
         .limit(1);
 
-      if (!scan || !canAccessOwnedResource(scan.createdBy, request.user)) {
-        return reply.code(404).send({ error: 'Scan not found' });
+      const denied = denyRole(
+        scan ? await getScanRole(db, scan, request.user) : null,
+        'editor',
+        'Scan not found',
+      );
+      if (denied || !scan) {
+        return reply.code(denied?.code ?? 404).send(denied?.body ?? { error: 'Scan not found' });
       }
 
       if (scan.status === 'completed' || scan.status === 'cancelled') {
@@ -276,8 +295,13 @@ export async function registerScanRoutes(
         .where(eq(scans.id, params.data.id))
         .limit(1);
 
-      if (!scan || !canAccessOwnedResource(scan.createdBy, request.user)) {
-        return reply.code(404).send({ error: 'Scan not found' });
+      const denied = denyRole(
+        scan ? await getScanRole(db, scan, request.user) : null,
+        'editor',
+        'Scan not found',
+      );
+      if (denied || !scan) {
+        return reply.code(denied?.code ?? 404).send(denied?.body ?? { error: 'Scan not found' });
       }
 
       await queueService.enqueueRetryDojo(scan.id);
@@ -296,13 +320,23 @@ export async function registerScanRoutes(
       }
 
       const [scan] = await db
-        .select({ id: scans.id, status: scans.status, createdBy: scans.createdBy })
+        .select({
+          id: scans.id,
+          status: scans.status,
+          createdBy: scans.createdBy,
+          projectId: scans.projectId,
+        })
         .from(scans)
         .where(eq(scans.id, params.data.id))
         .limit(1);
 
-      if (!scan || !canAccessOwnedResource(scan.createdBy, request.user)) {
-        return reply.code(404).send({ error: 'Scan not found' });
+      const denied = denyRole(
+        scan ? await getScanRole(db, scan, request.user) : null,
+        'viewer',
+        'Scan not found',
+      );
+      if (denied || !scan) {
+        return reply.code(denied?.code ?? 404).send(denied?.body ?? { error: 'Scan not found' });
       }
 
       reply.hijack();
@@ -378,6 +412,10 @@ export async function registerScanRoutes(
           return;
         }
         reply.raw.write(': heartbeat\n\n');
+        // Membership can end while the stream is open
+        void getScanRole(db, scan, request.user)
+          .then((role) => (role ? undefined : cleanup()))
+          .catch(() => cleanup());
       }, 15_000);
     },
   );
@@ -392,13 +430,18 @@ export async function registerScanRoutes(
       }
 
       const [scan] = await db
-        .select({ id: scans.id, createdBy: scans.createdBy })
+        .select({ id: scans.id, createdBy: scans.createdBy, projectId: scans.projectId })
         .from(scans)
         .where(eq(scans.id, params.data.id))
         .limit(1);
 
-      if (!scan || !canAccessOwnedResource(scan.createdBy, request.user)) {
-        return reply.code(404).send({ error: 'Scan not found' });
+      const denied = denyRole(
+        scan ? await getScanRole(db, scan, request.user) : null,
+        'viewer',
+        'Scan not found',
+      );
+      if (denied || !scan) {
+        return reply.code(denied?.code ?? 404).send(denied?.body ?? { error: 'Scan not found' });
       }
 
       const [job] = await db
