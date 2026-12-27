@@ -29,6 +29,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Scans work from a checkout folder of any name: the job network and workspace volume follow the Compose project name, without setting `JOB_NETWORK_NAME` / `WORKSPACE_VOLUME_NAME` (issue 012).
 - The DefectDojo credential test works for accounts that are not superusers, and tells a rejected token from missing permission (issue 019).
 
+### Changed
+- The default pipeline builds the Gitleaks HTML report with `python:3.12-alpine` instead of the Semgrep image. Existing templates are not changed; edit `gitleaks-html` in `/templates` to match (issue 014).
+
 ### Upgrade notes
 - **Before updating**, set a private `JWT_SECRET` (32+ characters) and `VAULT_MASTER_KEY` in `.env`. If the vault still uses the default key, follow "Changing VAULT_MASTER_KEY" in `docs/DEPLOYMENT.md`; replacing it directly makes stored credentials unreadable.
 - Behind a reverse proxy, set `TRUST_PROXY`.

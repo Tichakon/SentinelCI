@@ -25,3 +25,9 @@ image:
 - `gitleaks-html` รันบน `python:3.12-alpine` และได้ `gitleaks-report.html` เหมือนเดิม
 - อัปเดตตัวอย่างใน `apps/web/content/USER_GUIDE.md` ถ้ามีกล่าวถึง
 - ตรวจสแกนจริง 1 รอบ
+
+## สิ่งที่ทำ (ปิด 2026-12-27)
+- แก้ template เริ่มต้นใน `apps/api/src/services/bootstrap-defaults.ts` (ใช้กับระบบติดตั้งใหม่) และ `custom-security.yml` ในฐานข้อมูลของเครื่องนี้
+- ระบบอื่นที่ติดตั้งไปแล้วต้องแก้เองที่หน้า `/templates` เพราะ template เริ่มต้นใส่ให้เฉพาะฐานข้อมูลว่าง
+- สแกนจริง 6/6 job ผ่าน รายงานตรงกับรอบก่อนทุกไบต์ และข้อมูลจำลองที่มีรายการพบได้ผลตรงกันทั้งสอง image
+- `semgrep-sast` ยังต้องใช้ image Semgrep จึงยังต้องดึง image นั้นอยู่ใน pipeline นี้
