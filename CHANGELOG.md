@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- Scanner secrets are injected only into scans created by the user who owns them; the DefectDojo integration token is never passed to scan jobs (issue 035).
+- Self-service registration is closed after the first (admin) account unless `ALLOW_REGISTRATION=true`.
+- Sessions are checked against the database: deleting an account or changing a password ends its existing sessions.
+
+### Added
+- User management for admins, self-service password change, and claiming of ownerless credentials in `/settings`.
+
+### Upgrade notes
+- Everyone must sign in again once. Members who use SonarQube need their own `SONAR_TOKEN` credential.
+- Admins should claim any scanner secret marked as ownerless; until then no scan receives it.
+
 ## [1.1.0] - 2026-12-22
 
 ### Added

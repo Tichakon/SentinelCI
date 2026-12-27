@@ -8,6 +8,7 @@ import {
 } from '@/lib/api';
 
 interface CredentialVaultSectionProps {
+  isAdmin: boolean;
   credentials: CredentialRecord[];
   onCredentialsChange: React.Dispatch<React.SetStateAction<CredentialRecord[]>>;
   onDeletedCredential?: (id: string) => void;
@@ -62,6 +63,7 @@ function getExpirationStatus(expiresAt?: string | null): {
 
 export function CredentialVaultSection({
   credentials,
+  isAdmin,
   onCredentialsChange,
   onDeletedCredential,
   onNotice,
@@ -108,6 +110,8 @@ export function CredentialVaultSection({
   const [cardTestResult, setCardTestResult] = useState<
     Record<string, { ok: boolean; message: string }>
   >({});
+
+  const [claimingId, setClaimingId] = useState<string | null>(null);
 
   // Delete confirmation modal
   const [deletingCred, setDeletingCred] = useState<CredentialRecord | null>(null);
@@ -321,6 +325,21 @@ export function CredentialVaultSection({
     }
   }
 
+  async function handleClaim(cred: CredentialRecord) {
+    setClaimingId(cred.id);
+    try {
+      const res = await api.claimCredential(cred.id);
+      onCredentialsChange((prev) =>
+        prev.map((c) => (c.id === cred.id ? { ...c, createdBy: res.createdBy } : c)),
+      );
+      onNotice(`คุณเป็นเจ้าของ "${cred.name}" แล้ว`);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'รับเป็นเจ้าของไม่สำเร็จ');
+    } finally {
+      setClaimingId(null);
+    }
+  }
+
   async function confirmDelete() {
     if (!deletingCred) return;
     setDeleting(true);
@@ -384,6 +403,11 @@ export function CredentialVaultSection({
                     >
                       {meta.short}
                     </span>
+                    {cred.createdBy === null && (
+                      <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300 ring-1 ring-amber-500/30">
+                        ไม่มีเจ้าของ
+                      </span>
+                    )}
                     {usageCount > 0 && (
                       <span
                         title={cred.usage?.items.map((i) => i.label).join(', ')}
@@ -413,6 +437,12 @@ export function CredentialVaultSection({
                     </p>
                   )}
 
+                  {cred.createdBy === null && cred.type === 'scanner_secret' && (
+                    <p className="text-[11px] text-amber-200/90">
+                      ไม่ถูกส่งเข้าสแกนใด จนกว่าจะมีผู้รับเป็นเจ้าของ
+                    </p>
+                  )}
+
                   <div className="text-[11px] text-slate-500">
                     เพิ่มเมื่อ {new Date(cred.createdAt).toLocaleDateString()}
                     {cred.updatedAt && cred.updatedAt !== cred.createdAt && (
@@ -434,6 +464,16 @@ export function CredentialVaultSection({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {isAdmin && cred.createdBy === null && (
+                    <button
+                      type="button"
+                      disabled={claimingId === cred.id}
+                      onClick={() => void handleClaim(cred)}
+                      className="rounded border border-amber-500/40 px-2.5 py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-950/60 disabled:opacity-50"
+                    >
+                      {claimingId === cred.id ? 'กำลังบันทึก...' : 'รับเป็นเจ้าของ'}
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={cardTestingId === cred.id}

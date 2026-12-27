@@ -83,6 +83,7 @@ services:
       REDIS_URL: redis://redis:6379
       VAULT_MASTER_KEY: ${VAULT_MASTER_KEY:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
       JWT_SECRET: ${JWT_SECRET:-change-me-in-production-jwt-secret}
+      ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-false}
       DEFECTDOJO_URL: ${DEFECTDOJO_URL:-}
       DEFECTDOJO_API_TOKEN: ${DEFECTDOJO_API_TOKEN:-}
       ARTIFACTS_DIR: /app/artifacts

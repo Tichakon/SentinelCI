@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { FastifyInstance } from 'fastify';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   credentials,
@@ -20,7 +20,7 @@ import {
   type CredentialType,
   type Database,
 } from '@scanner/db';
-import { authenticate, canAccessOwnedResource, isAdmin } from './auth.js';
+import { authenticate, canAccessOwnedResource, isAdmin, requireAdmin } from './auth.js';
 import { validateGitUrl } from '../services/git-sync.js';
 import {
   assertNoRedirectResponse,
@@ -532,6 +532,42 @@ export async function registerCredentialRoutes(
         ok: true,
         message: `รูปแบบถูกต้อง (${keys.length} key${keys.length > 1 ? 's' : ''}: ${keys.join(', ')})`,
       });
+    },
+  );
+
+  // Credentials lose their owner when that user is deleted, and the worker injects ownerless
+  // scanner secrets into no scan. An admin can take ownership to use them again.
+  app.post(
+    '/api/credentials/:id/claim',
+    { preHandler: requireAdmin },
+    async (request, reply) => {
+      const params = idParamSchema.safeParse(request.params);
+      if (!params.success) {
+        return reply.code(400).send({ error: 'Invalid credential ID' });
+      }
+
+      const [existing] = await db
+        .select({ id: credentials.id, createdBy: credentials.createdBy })
+        .from(credentials)
+        .where(eq(credentials.id, params.data.id))
+        .limit(1);
+      if (!existing) {
+        return reply.code(404).send({ error: 'Credential not found' });
+      }
+
+      const claimed =
+        existing.createdBy === null
+          ? await db
+              .update(credentials)
+              .set({ createdBy: request.user.id, updatedAt: new Date() })
+              .where(and(eq(credentials.id, existing.id), isNull(credentials.createdBy)))
+              .returning({ id: credentials.id })
+          : [];
+      if (claimed.length === 0) {
+        return reply.code(409).send({ error: 'Credential already has an owner' });
+      }
+
+      return reply.send({ id: existing.id, createdBy: request.user.id });
     },
   );
 
