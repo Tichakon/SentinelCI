@@ -13,6 +13,10 @@ export interface AuthUser {
   createdAt: string;
 }
 
+export interface ManagedUserRecord extends AuthUser {
+  projectCount: number;
+}
+
 export interface CredentialUsageItem {
   kind: 'template_source' | 'defectdojo';
   id: string;
@@ -544,6 +548,29 @@ export const api = {
   me() {
     return apiFetch<{ user: AuthUser }>('/api/auth/me');
   },
+  getRegistrationStatus() {
+    return apiFetch<{ registrationOpen: boolean }>('/api/auth/registration');
+  },
+  changePassword(currentPassword: string, newPassword: string) {
+    return apiFetch<{ token: string }>('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    });
+  },
+
+  // Users (admin)
+  listUsers() {
+    return apiFetch<{ users: ManagedUserRecord[] }>('/api/users');
+  },
+  createUser(email: string, password: string) {
+    return apiFetch<{ user: AuthUser }>('/api/users', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+  },
+  deleteUser(id: string) {
+    return apiFetch<void>(`/api/users/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  },
 
   // Scans
   listScans() {
@@ -733,6 +760,12 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+  },
+  claimCredential(id: string) {
+    return apiFetch<{ id: string; createdBy: string }>(
+      `/api/credentials/${encodeURIComponent(id)}/claim`,
+      { method: 'POST' },
+    );
   },
   deleteCredential(id: string) {
     return apiFetch<void>(`/api/credentials/${encodeURIComponent(id)}`, {

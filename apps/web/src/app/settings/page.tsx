@@ -10,7 +10,9 @@ import {
   type CredentialRecord,
   type SystemPolicyRecord,
 } from '@/lib/api';
+import { ChangePasswordForm } from '@/components/ChangePasswordForm';
 import { CredentialVaultSection } from '@/components/CredentialVaultSection';
+import { UserManagementCard } from '@/components/UserManagementCard';
 
 function parseLineList(input: string): string[] {
   return input
@@ -26,6 +28,8 @@ export default function SettingsPage() {
   const [password, setPassword] = useState('');
   const [authLoading, setAuthLoading] = useState(true);
   const [authSubmitting, setAuthSubmitting] = useState(false);
+  const [registrationOpen, setRegistrationOpen] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
 
   const [credentials, setCredentials] = useState<CredentialRecord[]>([]);
 
@@ -97,6 +101,34 @@ export default function SettingsPage() {
     void loadWorkspaceSettings();
   }, [loadWorkspaceSettings]);
 
+  // The sign-up tab is shown only when the server accepts registrations
+  useEffect(() => {
+    if (user) return;
+    let active = true;
+    api
+      .getRegistrationStatus()
+      .then((res) => {
+        if (!active) return;
+        setRegistrationOpen(res.registrationOpen);
+        if (!res.registrationOpen) setAuthMode('login');
+      })
+      .catch(() => {
+        // Keep the sign-in form only when the status is unknown
+      });
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
+  async function reloadCredentials() {
+    try {
+      const res = await api.listCredentials();
+      setCredentials(res.credentials);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to reload credentials');
+    }
+  }
+
   async function handleAuthSubmit(e: React.FormEvent) {
     e.preventDefault();
     setAuthSubmitting(true);
@@ -128,6 +160,7 @@ export default function SettingsPage() {
     setUser(null);
     setCredentials([]);
     setPolicy(null);
+    setChangingPassword(false);
     setNotice('Signed out.');
   }
 
@@ -204,24 +237,47 @@ export default function SettingsPage() {
         {authLoading ? (
           <div className="text-sm text-slate-400">Checking session...</div>
         ) : user ? (
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div>
-              <div className="text-xs uppercase tracking-wider text-slate-400">Signed In</div>
-              <div className="mt-1 flex items-center gap-2">
-                <span className="font-mono text-sm font-semibold text-white">{user.email}</span>
-                <span className="rounded-full bg-cyan-500/15 px-2 py-0.5 text-[11px] font-semibold uppercase text-cyan-300 ring-1 ring-cyan-500/40">
-                  {user.role}
-                </span>
+          <>
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="min-w-0">
+                <div className="text-xs uppercase tracking-wider text-slate-400">Signed In</div>
+                <div className="mt-1 flex flex-wrap items-center gap-2">
+                  <span className="break-all font-mono text-sm font-semibold text-white">{user.email}</span>
+                  <span className="rounded-full bg-cyan-500/15 px-2 py-0.5 text-[11px] font-semibold uppercase text-cyan-300 ring-1 ring-cyan-500/40">
+                    {user.role}
+                  </span>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {!changingPassword && (
+                  <button
+                    type="button"
+                    onClick={() => setChangingPassword(true)}
+                    className="rounded-md border border-slate-700 bg-surface-800 px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-surface-700"
+                  >
+                    เปลี่ยนรหัสผ่าน
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="rounded-md border border-slate-700 bg-surface-800 px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-surface-700"
+                >
+                  Sign Out
+                </button>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={handleSignOut}
-              className="rounded-md border border-slate-700 bg-surface-800 px-3.5 py-2 text-xs font-medium text-slate-200 hover:bg-surface-700"
-            >
-              Sign Out
-            </button>
-          </div>
+            {changingPassword && (
+              <ChangePasswordForm
+                onCancel={() => setChangingPassword(false)}
+                onChanged={() => {
+                  setChangingPassword(false);
+                  setError(null);
+                  setNotice('เปลี่ยนรหัสผ่านเรียบร้อยแล้ว');
+                }}
+              />
+            )}
+          </>
         ) : (
           <div className="max-w-md space-y-4">
             <div className="flex items-center gap-4 border-b border-slate-800 pb-3">
@@ -234,18 +290,25 @@ export default function SettingsPage() {
               >
                 Sign In
               </button>
-              <button
-                type="button"
-                onClick={() => setAuthMode('register')}
-                className={`text-sm font-semibold ${
-                  authMode === 'register'
-                    ? 'text-cyan-300'
-                    : 'text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                Register (First user becomes Admin)
-              </button>
+              {registrationOpen && (
+                <button
+                  type="button"
+                  onClick={() => setAuthMode('register')}
+                  className={`text-sm font-semibold ${
+                    authMode === 'register'
+                      ? 'text-cyan-300'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  Register (First user becomes Admin)
+                </button>
+              )}
             </div>
+            {!registrationOpen && (
+              <p className="text-xs text-slate-400">
+                ยังไม่มีบัญชี? ติดต่อผู้ดูแลระบบเพื่อสร้างบัญชีให้
+              </p>
+            )}
 
             <form onSubmit={handleAuthSubmit} className="space-y-3">
               <div>
@@ -290,8 +353,20 @@ export default function SettingsPage() {
 
       {user && (
         <>
+          {user.role === 'admin' && (
+            <UserManagementCard
+              currentUserId={user.id}
+              onNotice={(msg) => {
+                setError(null);
+                setNotice(msg);
+              }}
+              onUserDeleted={() => void reloadCredentials()}
+            />
+          )}
+
           {/* Credentials Vault */}
           <CredentialVaultSection
+            isAdmin={user.role === 'admin'}
             credentials={credentials}
             onCredentialsChange={setCredentials}
             onDeletedCredential={(id) => {

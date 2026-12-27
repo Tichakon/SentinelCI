@@ -138,7 +138,7 @@ export default function DashboardPage() {
         <div className="rounded-lg border border-amber-500/40 bg-amber-950/30 p-5 text-sm text-amber-200">
           <div className="font-semibold text-amber-300">Authentication Required</div>
           <p className="mt-1 text-amber-200/90">
-            Sign in or register an admin account in Settings to view and launch security scans.
+            Sign in from Settings to view and launch security scans.
           </p>
           <Link
             href="/settings"

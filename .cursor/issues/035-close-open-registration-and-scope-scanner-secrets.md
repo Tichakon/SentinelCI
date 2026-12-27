@@ -66,11 +66,14 @@ JWT ไม่หมดอายุ, rate limit ของ login, ค่า `JWT_S
 - [x] ตรวจ token กับฐานข้อมูลทุกคำขอ (ลบบัญชี/เปลี่ยนรหัสแล้ว token เดิมใช้ไม่ได้)
 - [x] ทดสอบจริงใน Docker แยก: สแกนพร้อมกัน 3 บัญชีด้วย secret ปลอม
 
-**ยังไม่เสร็จ — ต้องครบก่อน push**
-- [ ] เลือก mockup แล้วทำหน้าเว็บ: จัดการผู้ใช้, เปลี่ยนรหัสผ่าน, ซ่อนแท็บสมัคร, ปุ่มรับเป็นเจ้าของ credential
-- [ ] ทดสอบการส่งผลเข้า DefectDojo จริง
-- [ ] ตรวจ browser desktop และ ~375px, รัน `npm test` + `npm run typecheck` ซ้ำ
-- [ ] เพิ่มขั้นตอนใช้หน้าเว็บใน `USER_GUIDE.md` และเพิ่มรายการใน `CHANGELOG.md`
+**เสร็จแล้ว (หน้าเว็บ — แบบ A)**
+- [x] การ์ดจัดการผู้ใช้, เปลี่ยนรหัสผ่าน, ซ่อนแท็บสมัคร, ปุ่มรับเป็นเจ้าของ credential
+- [x] ตรวจ browser desktop และ ~375px, `npm test` + `npm run typecheck` ผ่าน
+- [x] ส่งผลเข้า DefectDojo **จำลอง** ด้วย token ถูกต้อง และ token ไม่เข้า job
+- [x] `USER_GUIDE.md` และ `CHANGELOG.md`
+
+**เหลือก่อน push**
+- [ ] ทดสอบสแกน + ส่งผลเข้า DefectDojo และ SonarQube **ตัวจริง** หลัง rebuild ระบบหลัก
 - [ ] `git fetch` แล้วรวม `origin/main` ล่าสุดก่อน merge
 
 **ตอนเอาขึ้นเครื่องจริง**
