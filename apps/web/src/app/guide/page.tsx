@@ -53,7 +53,7 @@ const components = {
       </code>
     ) : (
       <code
-        className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[0.85em] text-cyan-200"
+        className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[0.85em] [overflow-wrap:anywhere] text-cyan-200"
         {...props}
       >
         {children}
