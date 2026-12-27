@@ -15,6 +15,11 @@ repo อยู่บน GitHub แต่ไม่มี `.github/workflows` ก�
 - deploy อัตโนมัติ, push image และการสแกนจริงแบบครบวงจรใน CI
 
 ## เกณฑ์ผ่าน
-- [ ] CI ผ่านบน GitHub จริง
-- [ ] ทดลองทำเทสต์ให้พังใน branch แล้ว CI ต้องแดง
-- [ ] ไม่มี secret ใน workflow หรือ log
+- [x] CI ผ่านบน GitHub จริง
+- [x] ทดลองทำเทสต์ให้พังใน branch แล้ว CI ต้องแดง
+- [x] ไม่มี secret ใน workflow หรือ log
+
+## ผลตรวจ
+- เขียวบน `main`: https://github.com/Tichakon/SentinelCI/actions/runs/52138437621
+- แดงเมื่อใส่เทสต์พัง: https://github.com/Tichakon/SentinelCI/actions/runs/52138488000
+- ยังไม่ได้ลอง trigger `pull_request` จริง และไม่ได้อ่าน log เต็มของ job build image

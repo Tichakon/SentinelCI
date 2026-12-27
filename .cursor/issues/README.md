@@ -9,7 +9,6 @@
 | ข้อ | หัวข้อ | ขนาด | สถานะ |
 |---|---|---|---|
 | [042](./042-max-concurrent-setting-has-no-effect.md) | ช่อง Max Concurrent ใน `/settings` ไม่มีผลจริง | S | พร้อมทำ |
-| [043](./043-ci-for-sentinelci-repo.md) | CI สำหรับ repo ของ SentinelCI เอง | S | พร้อมทำ |
 | [044](./044-compare-with-previous-scan.md) | เทียบผลกับสแกนครั้งก่อน | M | พร้อมทำ (เลือก mockup ก่อนทำ UI) |
 | [045](./045-shared-team-projects.md) | โปรเจกต์ร่วมของทีม | L | รอตัดสินใจ 4 ข้อในไฟล์ รวมถึงการแก้ schema |
 
@@ -21,6 +20,7 @@
 ## เสร็จแล้ว (Done)
 | ข้อ | หัวข้อ | หมายเหตุ |
 |---|---|---|
+| [043](./done/043-ci-for-sentinelci-repo.md) | CI สำหรับ repo ของ SentinelCI เอง | `.github/workflows/ci.yml` รัน typecheck, test, audit และ build image 3 ตัว เมื่อ push เข้า `main` หรือเปิด PR |
 | [010](./done/010-project-standards-readiness-check.md) | ตรวจความพร้อมของโปรเจกต์ (Project Readiness) | การ์ดในหน้าผลสแกน ตรวจ 5 ข้อ (`packages/report-summary/src/readiness.ts`); งานรอบสองที่ยังไม่ทำจดไว้ในไฟล์ |
 | [011](./done/011-trivy-db-cache-across-scans.md) | Trivy โหลดฐานข้อมูลช่องโหว่ใหม่ทุกสแกน | worker อัปเดตชุดกลางวันละครั้ง ให้ job Trivy mount แบบอ่านอย่างเดียว (`apps/worker/src/trivy-db.ts`) |
 | [014](./done/014-pipeline-template-gitleaks-html-lighter-image.md) | `gitleaks-html` ใช้ image ใหญ่เกินจำเป็น | เปลี่ยนเป็น `python:3.12-alpine` ใน template เริ่มต้นและ `custom-security.yml` |
