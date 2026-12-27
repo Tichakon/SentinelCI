@@ -20,6 +20,7 @@
    - **Egress Allowlist เริ่มต้น:** `.semgrep.dev`, `mirror.gcr.io`
 4. **การตั้งค่า Egress Allowlist (สำหรับ Admin):**
    - ในส่วน **Security Policy & Execution Limits** → **Egress Allowlist** สามารถระบุโดเมนภายนอกที่อนุญาตให้ Job Container ออกไปเชื่อมต่อได้ (บรรทัดละ 1 โดเมน เช่น `.semgrep.dev`, `mirror.gcr.io`, `registry.npmjs.org`)
+   - Image Allowlist และ Egress Allowlist ใส่ได้สูงสุดอย่างละ 1,000 รายการ รายการละไม่เกิน 512 ตัวอักษร
    - เมื่อกดบันทึก ระบบจะตรวจสอบรูปแบบโดเมน (ปฏิเสธ IP Address, CIDR, `localhost` และ Wildcard `*`) แล้วซิงก์ไปยัง `egress-proxy` (Squid) อัตโนมัติภายในประมาณ **3–5 วินาที** โดยไม่ต้อง restart container
    - หากเว้นว่างไว้ ระบบจะใช้รายการโดเมนเริ่มต้นสำรองของเครื่องมือสแกน (`.semgrep.dev`, `.aquasecurity.github.io`, `ghcr.io`, `pkg-containers.githubusercontent.com`, `mirror.gcr.io`, `registry.npmjs.org`)
 

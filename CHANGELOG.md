@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Sessions end after 7 days.
 - `api` and `worker` refuse to start with a missing or published `VAULT_MASTER_KEY` / `JWT_SECRET`.
 - `postgres`, `redis` and `docker-proxy` no longer declare host ports.
+- Vulnerable dependencies are upgraded: `@fastify/jwt` 10, `drizzle-orm` 0.45, `next` 15.5.31 and `vitest` 5, with overrides for `postcss`, `dompurify`, `semver` and `uuid` (issue 038).
+- Image and egress allowlists accept at most 1,000 entries of 512 characters each.
 
 ### Added
 - User management for admins, self-service password change, and claiming of ownerless credentials in `/settings`.

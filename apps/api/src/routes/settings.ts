@@ -34,9 +34,9 @@ export async function syncEgressAllowlistFromDb(
   }
 }
 
-const updatePolicySchema = z.object({
-  imageAllowlist: z.array(z.string().min(1)).optional(),
-  egressAllowlist: z.array(z.string().min(1)).optional(),
+export const updatePolicySchema = z.object({
+  imageAllowlist: z.array(z.string().min(1).max(512)).max(1000).optional(),
+  egressAllowlist: z.array(z.string().min(1).max(512)).max(1000).optional(),
   resourceLimits: z
     .object({
       cpuLimit: z.number().positive().optional(),
