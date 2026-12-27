@@ -1,3 +1,5 @@
+import { expiredSessionUrl, formatRetryAfter } from './session';
+
 export const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/+$/, '') || 'http://localhost:4000';
 
@@ -288,8 +290,25 @@ export function clearAuthToken(): void {
   window.localStorage.removeItem(TOKEN_STORAGE_KEY);
 }
 
+/**
+ * A 401 for a token we sent means the session ended (expired, password changed or account
+ * deleted). Sends the user to the sign-in page, which returns them here afterwards.
+ */
+function endSessionIfRejected(status: number, sentToken: string | null): void {
+  if (status !== 401 || !sentToken || typeof window === 'undefined') {
+    return;
+  }
+  // Another tab may have signed in again meanwhile: keep that newer session
+  if (getAuthToken() !== sentToken) {
+    return;
+  }
+  clearAuthToken();
+  window.location.assign(expiredSessionUrl(window.location.pathname, window.location.search));
+}
+
 async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const token = getAuthToken();
+  // Signing in needs no session, and its 401 means a wrong password
+  const token = path === '/api/auth/login' ? null : getAuthToken();
   const headers = new Headers(init.headers);
 
   if (init.body !== undefined && !headers.has('Content-Type')) {
@@ -318,11 +337,16 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
 
   if (!response.ok) {
+    endSessionIfRejected(response.status, token);
     const errorObj = (data && typeof data === 'object' ? data : {}) as {
       error?: string;
       message?: string;
       details?: unknown;
+      retryAfterSeconds?: number;
     };
+    if (response.status === 429 && typeof errorObj.retryAfterSeconds === 'number') {
+      throw new ApiError(formatRetryAfter(errorObj.retryAfterSeconds), 429);
+    }
     const message =
       errorObj.error || errorObj.message || `Request failed with status ${response.status}`;
     throw new ApiError(message, response.status, errorObj.details ?? data);
@@ -362,6 +386,7 @@ export async function fetchScanArtifactBlob(
 
   const response = await fetch(url.toString(), { headers });
   if (!response.ok) {
+    endSessionIfRejected(response.status, token);
     const text = await response.text().catch(() => '');
     let message = `Request failed with status ${response.status}`;
     try {
@@ -396,6 +421,7 @@ export async function fetchEngagementReportBlob(
 
   const response = await fetch(url.toString(), { headers });
   if (!response.ok) {
+    endSessionIfRejected(response.status, token);
     const text = await response.text().catch(() => '');
     let message = `Request failed with status ${response.status}`;
     try {
@@ -456,6 +482,7 @@ export function subscribeScanLogStream(
         { headers, signal: controller.signal, cache: 'no-store' },
       );
       if (!response.ok || !response.body) {
+        endSessionIfRejected(response.status, token);
         if (response.status >= 400 && response.status < 500) {
           // Non-retryable client error (e.g. 401 Unauthorized, 403 Forbidden, 404 Not Found)
           stopped = true;

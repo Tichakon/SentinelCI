@@ -3,8 +3,9 @@ import jwt from '@fastify/jwt';
 import { projects, users, type Database, type UserRole } from '@scanner/db';
 import type { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { describe, expect, it } from 'vitest';
-import { createSessionVerifier, hashPassword, registerAuthRoutes } from './auth.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createAttemptLimiter, createMemoryAttemptStore } from '../services/attempt-limiter.js';
+import { hashPassword, registerAuthRoutes, SESSION_TTL_SECONDS, sessionJwtOptions } from './auth.js';
 import { registerUserRoutes } from './users.js';
 
 interface UserRow {
@@ -17,7 +18,7 @@ interface UserRow {
 
 const dialect = new PgDialect();
 const PASSWORD = 'correct-horse-1';
-const HASH = hashPassword(PASSWORD);
+const HASH = await hashPassword(PASSWORD);
 
 function makeUser(n: number, role: UserRole): UserRow {
   return {
@@ -93,12 +94,19 @@ function createFakeDb(store: { users: UserRow[]; projects: Array<{ createdBy: st
   return db as unknown as Database;
 }
 
-async function setup(initial: UserRow[] = [], allowRegistration = false) {
+async function setup(
+  initial: UserRow[] = [],
+  allowRegistration = false,
+  trustProxy: string[] | false = false,
+) {
   const store = { users: initial, projects: [] as Array<{ createdBy: string }> };
   const db = createFakeDb(store);
-  const app = Fastify();
-  await app.register(jwt, { secret: 'test-secret', trusted: createSessionVerifier(db) });
-  await registerAuthRoutes(app, db, { allowRegistration });
+  const app = Fastify({ trustProxy });
+  await app.register(jwt, sessionJwtOptions(db, 'test-secret'));
+  await registerAuthRoutes(app, db, {
+    allowRegistration,
+    limiter: createAttemptLimiter(createMemoryAttemptStore()),
+  });
   await registerUserRoutes(app, db);
   const call = (method: 'GET' | 'POST' | 'DELETE', url: string, token?: string, payload?: object) =>
     app.inject({
@@ -109,7 +117,15 @@ async function setup(initial: UserRow[] = [], allowRegistration = false) {
     });
   const login = async (email: string, password = PASSWORD) =>
     (await call('POST', '/api/auth/login', undefined, { email, password })).json().token as string;
-  return { app, store, call, login };
+  const tryLogin = (email: string, password: string, from = '198.51.100.1', forwardedFor?: string) =>
+    app.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      payload: { email, password },
+      remoteAddress: from,
+      headers: forwardedFor ? { 'x-forwarded-for': forwardedFor } : {},
+    });
+  return { app, store, call, login, tryLogin };
 }
 
 const NEW = { email: 'new@example.com', password: 'long-enough-1' };
@@ -230,5 +246,107 @@ describe('user management', () => {
     const res = await call('DELETE', `/api/users/${makeUser(1, 'admin').id}`, admin);
     expect(res.statusCode).toBe(400);
     expect(store.users).toHaveLength(1);
+  });
+});
+
+describe('session lifetime', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('ends after seven days', async () => {
+    expect(SESSION_TTL_SECONDS).toBe(7 * 24 * 60 * 60);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { call, login } = await setup([makeUser(1, 'admin')]);
+    const token = await login('user1@example.com');
+    vi.setSystemTime(Date.now() + (SESSION_TTL_SECONDS - 60) * 1000);
+    expect((await call('GET', '/api/auth/me', token)).statusCode).toBe(200);
+    vi.setSystemTime(Date.now() + 120 * 1000);
+    expect((await call('GET', '/api/auth/me', token)).statusCode).toBe(401);
+  });
+
+  it('rejects tokens that never expire', async () => {
+    const { app, call, login } = await setup([makeUser(1, 'admin')]);
+    const { exp: _exp, ...claims } = app.jwt.decode<Record<string, unknown>>(
+      await login('user1@example.com'),
+    )!;
+    const other = Fastify();
+    await other.register(jwt, { secret: 'test-secret' });
+    const endless = other.jwt.sign(claims as never);
+    expect((await call('GET', '/api/auth/me', endless)).statusCode).toBe(401);
+  });
+});
+
+describe('attempt limits', () => {
+  const user = 'user1@example.com';
+
+  it('answers 429 with Retry-After after repeated wrong passwords, even for the right one', async () => {
+    const { tryLogin } = await setup([makeUser(1, 'admin')]);
+    for (let i = 0; i < 10; i++) expect((await tryLogin(user, 'wrong')).statusCode).toBe(401);
+    const res = await tryLogin(user, PASSWORD);
+    expect(res.statusCode).toBe(429);
+    expect(Number(res.headers['retry-after'])).toBeGreaterThan(0);
+    expect(res.json().retryAfterSeconds).toBe(Number(res.headers['retry-after']));
+  });
+
+  it('does not lock the account for people at another address', async () => {
+    const { tryLogin } = await setup([makeUser(1, 'admin')]);
+    for (let i = 0; i < 11; i++) await tryLogin(user, 'wrong');
+    expect((await tryLogin(user, PASSWORD, '198.51.100.2')).statusCode).toBe(200);
+  });
+
+  it('treats unknown emails exactly like known ones', async () => {
+    const { tryLogin } = await setup([makeUser(1, 'admin')]);
+    const codes = async (email: string, from: string) => {
+      const out: number[] = [];
+      for (let i = 0; i < 11; i++) out.push((await tryLogin(email, 'wrong', from)).statusCode);
+      return out;
+    };
+    expect(await codes('ghost@example.com', '198.51.100.3')).toEqual(await codes(user, '198.51.100.4'));
+  });
+
+  it('limits one address trying many emails', async () => {
+    const { tryLogin } = await setup([makeUser(1, 'admin')]);
+    for (let i = 0; i < 50; i++) await tryLogin(`guess${i}@example.com`, 'wrong');
+    expect((await tryLogin(user, PASSWORD)).statusCode).toBe(429);
+  });
+
+  it('never counts successful sign-ins', async () => {
+    const { tryLogin } = await setup([makeUser(1, 'admin')]);
+    for (let i = 0; i < 60; i++) expect((await tryLogin(user, PASSWORD)).statusCode).toBe(200);
+  });
+
+  it('ignores a forged X-Forwarded-For unless it comes from a trusted proxy', async () => {
+    const direct = await setup([makeUser(1, 'admin')]);
+    for (let i = 0; i < 10; i++) await direct.tryLogin(user, 'wrong', '198.51.100.1', `203.0.113.${i}`);
+    expect((await direct.tryLogin(user, PASSWORD, '198.51.100.1', '203.0.113.99')).statusCode).toBe(429);
+
+    const proxied = await setup([makeUser(1, 'admin')], false, ['10.0.0.1']);
+    for (let i = 0; i < 11; i++) await proxied.tryLogin(user, 'wrong', '10.0.0.1', '203.0.113.1');
+    expect((await proxied.tryLogin(user, PASSWORD, '10.0.0.1', '203.0.113.2')).statusCode).toBe(200);
+    // The client adds its own entry in front: only the one written by the proxy counts
+    expect(
+      (await proxied.tryLogin(user, PASSWORD, '10.0.0.1', '203.0.113.7, 203.0.113.1')).statusCode,
+    ).toBe(429);
+  });
+
+  it('limits registration and guesses of the current password', async () => {
+    const open = await setup([makeUser(1, 'admin')], true);
+    const codes: number[] = [];
+    for (let i = 0; i < 21; i++) {
+      codes.push((await open.call('POST', '/api/auth/register', undefined, NEW)).statusCode);
+    }
+    expect(codes.at(-1)).toBe(429);
+
+    const { call, login } = await setup([makeUser(1, 'admin')]);
+    const token = await login(user);
+    const change = (currentPassword: string) =>
+      call('POST', '/api/auth/change-password', token, { currentPassword, newPassword: 'brand-new-pass' });
+    for (let i = 0; i < 10; i++) expect((await change('wrong')).statusCode).toBe(400);
+    expect((await change(PASSWORD)).statusCode).toBe(429);
+    expect((await call('GET', '/api/auth/me', token)).statusCode).toBe(200);
+  });
+
+  it('rejects oversized passwords before hashing them', async () => {
+    const { tryLogin } = await setup([makeUser(1, 'admin')]);
+    expect((await tryLogin(user, 'x'.repeat(129))).statusCode).toBe(400);
   });
 });

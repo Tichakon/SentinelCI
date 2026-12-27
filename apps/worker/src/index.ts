@@ -942,4 +942,7 @@ async function main(): Promise<void> {
   );
 }
 
-void main();
+main().catch((err: unknown) => {
+  console.error(`[worker] Cannot start: ${err instanceof Error ? err.message : String(err)}`);
+  process.exit(1);
+});

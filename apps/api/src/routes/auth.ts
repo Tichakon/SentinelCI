@@ -1,8 +1,10 @@
-import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import type { FastifyJWTOptions } from '@fastify/jwt';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { and, count, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { users, type Database, type UserRole } from '@scanner/db';
+import { ipBucket, type AttemptLimiter, type AttemptRule } from '../services/attempt-limiter.js';
 
 export interface JwtUserPayload {
   id: string;
@@ -20,14 +22,31 @@ declare module '@fastify/jwt' {
 }
 
 const SCRYPT_KEYLEN = 64;
+const MAX_PASSWORD_LENGTH = 128;
 
-export function hashPassword(password: string): string {
-  const salt = randomBytes(16).toString('hex');
-  const derived = scryptSync(password, salt, SCRYPT_KEYLEN).toString('hex');
-  return `${salt}:${derived}`;
+/** Signing in is required again after this long, whatever the activity. */
+export const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
+
+const ATTEMPT_WINDOW_SEC = 15 * 60;
+// Per address and account, so guessing cannot lock the owner out from elsewhere
+const MAX_FAILURES_PER_ACCOUNT = 10;
+const MAX_FAILURES_PER_ADDRESS = 50;
+const MAX_REGISTRATIONS_PER_ADDRESS = 20;
+
+// Async on purpose: scryptSync would stop every other request while it runs
+function deriveKey(password: string, salt: string): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    scrypt(password, salt, SCRYPT_KEYLEN, (err, key) => (err ? reject(err) : resolve(key)));
+  });
 }
 
-export function verifyPassword(password: string, storedHash: string): boolean {
+export async function hashPassword(password: string): Promise<string> {
+  const salt = randomBytes(16).toString('hex');
+  const derived = await deriveKey(password, salt);
+  return `${salt}:${derived.toString('hex')}`;
+}
+
+export async function verifyPassword(password: string, storedHash: string): Promise<boolean> {
   const parts = storedHash.split(':');
   if (parts.length !== 2) {
     return false;
@@ -36,13 +55,16 @@ export function verifyPassword(password: string, storedHash: string): boolean {
   if (!salt || !expectedHex) {
     return false;
   }
-  const derived = scryptSync(password, salt, SCRYPT_KEYLEN);
+  const derived = await deriveKey(password, salt);
   const expected = Buffer.from(expectedHex, 'hex');
   if (derived.length !== expected.length) {
     return false;
   }
   return timingSafeEqual(derived, expected);
 }
+
+// Verified against when the email is unknown, so response time does not reveal who has an account
+const UNKNOWN_USER_HASH = `${randomBytes(16).toString('hex')}:${randomBytes(SCRYPT_KEYLEN).toString('hex')}`;
 
 export async function authenticate(
   request: FastifyRequest,
@@ -85,17 +107,17 @@ export function canAccessOwnedResource(
 
 export const newAccountSchema = z.object({
   email: z.string().email().max(255),
-  password: z.string().min(8).max(128),
+  password: z.string().min(8).max(MAX_PASSWORD_LENGTH),
 });
 
 const changePasswordSchema = z.object({
-  currentPassword: z.string().min(1).max(128),
-  newPassword: z.string().min(8).max(128),
+  currentPassword: z.string().min(1).max(MAX_PASSWORD_LENGTH),
+  newPassword: z.string().min(8).max(MAX_PASSWORD_LENGTH),
 });
 
 const loginSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(1),
+  email: z.string().email().max(255),
+  password: z.string().min(1).max(MAX_PASSWORD_LENGTH),
 });
 
 function passwordVersion(passwordHash: string): string {
@@ -115,7 +137,12 @@ function toSessionPayload(
  */
 export function createSessionVerifier(db: Database) {
   return async (_request: FastifyRequest, token: { [k: string]: any }): Promise<boolean> => {
-    if (typeof token.id !== 'string' || typeof token.pv !== 'string') {
+    // Tokens issued before sessions had a lifetime carry no `exp` and would never end
+    if (
+      typeof token.id !== 'string' ||
+      typeof token.pv !== 'string' ||
+      typeof token.exp !== 'number'
+    ) {
       return false;
     }
     const [user] = await db
@@ -129,6 +156,16 @@ export function createSessionVerifier(db: Database) {
     token.email = user.email;
     token.role = user.role;
     return true;
+  };
+}
+
+/** The one place that decides how sessions are signed and checked. */
+export function sessionJwtOptions(db: Database, secret: string): FastifyJWTOptions {
+  return {
+    secret,
+    sign: { algorithm: 'HS256', expiresIn: `${SESSION_TTL_SECONDS}s` },
+    verify: { algorithms: ['HS256'] },
+    trusted: createSessionVerifier(db),
   };
 }
 
@@ -175,13 +212,37 @@ export async function createUser(
 export interface AuthRouteOptions {
   /** When false, only the first account (admin) can be created through /register. */
   allowRegistration: boolean;
+  limiter: AttemptLimiter;
 }
 
 export async function registerAuthRoutes(
   app: FastifyInstance,
   db: Database,
-  options: AuthRouteOptions = { allowRegistration: false },
+  options: AuthRouteOptions,
 ): Promise<void> {
+  const { limiter } = options;
+
+  /** Counts the attempt; sends 429 and returns false when a limit is reached. */
+  const allowAttempt = async (
+    request: FastifyRequest,
+    reply: FastifyReply,
+    rules: AttemptRule[],
+  ): Promise<boolean> => {
+    const result = await limiter.take(rules);
+    if (result.allowed) {
+      return true;
+    }
+    request.log.warn({ ip: request.ip, route: request.routeOptions.url }, 'Too many attempts');
+    void reply
+      .code(429)
+      .header('Retry-After', String(result.retryAfterSec))
+      .send({
+        error: 'Too many attempts. Try again later.',
+        retryAfterSeconds: result.retryAfterSec,
+      });
+    return false;
+  };
+
   const registrationOpen = async (store: UserStore): Promise<boolean> =>
     options.allowRegistration || !(await hasUsers(store));
 
@@ -197,12 +258,23 @@ export async function registerAuthRoutes(
         .send({ error: 'Invalid input', details: parsed.error.flatten() });
     }
 
+    const allowed = await allowAttempt(request, reply, [
+      {
+        key: `register:${ipBucket(request.ip)}`,
+        limit: MAX_REGISTRATIONS_PER_ADDRESS,
+        windowSec: ATTEMPT_WINDOW_SEC,
+      },
+    ]);
+    if (!allowed) {
+      return reply;
+    }
+
     const closed = { error: 'Registration is closed. Ask an administrator for an account.' };
     if (!(await registrationOpen(db))) {
       return reply.code(403).send(closed);
     }
 
-    const passwordHash = hashPassword(parsed.data.password);
+    const passwordHash = await hashPassword(parsed.data.password);
     // Re-check under the lock: two simultaneous first registrations must not both become admin
     const outcome = await db.transaction(async (tx) => {
       await lockUserChanges(tx);
@@ -234,15 +306,32 @@ export async function registerAuthRoutes(
     }
 
     const email = parsed.data.email.trim().toLowerCase();
+    const address = ipBucket(request.ip);
+    const addressKey = `login:${address}`;
+    const accountKey = `login:${address}:${createHash('sha256').update(email).digest('hex')}`;
+    const allowed = await allowAttempt(request, reply, [
+      { key: addressKey, limit: MAX_FAILURES_PER_ADDRESS, windowSec: ATTEMPT_WINDOW_SEC },
+      { key: accountKey, limit: MAX_FAILURES_PER_ACCOUNT, windowSec: ATTEMPT_WINDOW_SEC },
+    ]);
+    if (!allowed) {
+      return reply;
+    }
+
     const [user] = await db
       .select()
       .from(users)
       .where(eq(users.email, email))
       .limit(1);
 
-    if (!user || !verifyPassword(parsed.data.password, user.passwordHash)) {
+    const matches = await verifyPassword(
+      parsed.data.password,
+      user?.passwordHash ?? UNKNOWN_USER_HASH,
+    );
+    if (!user || !matches) {
       return reply.code(401).send({ error: 'Invalid email or password' });
     }
+    // Only failures count towards the limits
+    await Promise.all([limiter.refund([addressKey]), limiter.clear([accountKey])]);
 
     const token = app.jwt.sign(toSessionPayload(user, user.passwordHash));
 
@@ -268,17 +357,27 @@ export async function registerAuthRoutes(
           .send({ error: 'Invalid input', details: parsed.error.flatten() });
       }
 
+      const attemptKey = `change-password:${request.user.id}`;
+      const allowed = await allowAttempt(request, reply, [
+        { key: attemptKey, limit: MAX_FAILURES_PER_ACCOUNT, windowSec: ATTEMPT_WINDOW_SEC },
+      ]);
+      if (!allowed) {
+        return reply;
+      }
+
       const [user] = await db
         .select()
         .from(users)
         .where(eq(users.id, request.user.id))
         .limit(1);
-      if (!user || !verifyPassword(parsed.data.currentPassword, user.passwordHash)) {
+      if (!user || !(await verifyPassword(parsed.data.currentPassword, user.passwordHash))) {
         // 400, not 401: the session is still valid
         return reply.code(400).send({ error: 'Current password is incorrect' });
       }
 
-      const passwordHash = hashPassword(parsed.data.newPassword);
+      await limiter.clear([attemptKey]);
+
+      const passwordHash = await hashPassword(parsed.data.newPassword);
       const updated = await db
         .update(users)
         .set({ passwordHash })

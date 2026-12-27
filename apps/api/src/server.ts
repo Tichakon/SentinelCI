@@ -1,10 +1,16 @@
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import jwt from '@fastify/jwt';
-import { createDb } from '@scanner/db';
+import { allowsInsecureDefaults, createDb } from '@scanner/db';
 import { loadConfig } from './config.js';
 import { createQueueService } from './services/queue.js';
-import { createSessionVerifier, registerAuthRoutes } from './routes/auth.js';
+import {
+  createAttemptLimiter,
+  createMemoryAttemptStore,
+  createRedisAttemptStore,
+  withFallback,
+} from './services/attempt-limiter.js';
+import { registerAuthRoutes, sessionJwtOptions } from './routes/auth.js';
 import { registerUserRoutes } from './routes/users.js';
 import { registerCredentialRoutes } from './routes/credentials.js';
 import { registerTemplateRoutes } from './routes/templates.js';
@@ -19,21 +25,28 @@ import { registerGitRoutes } from './routes/git.js';
 
 export async function buildServer() {
   const config = loadConfig();
-  const app = Fastify({ logger: true });
+  const app = Fastify({ logger: true, trustProxy: config.trustProxy });
+
+  if (allowsInsecureDefaults(process.env)) {
+    app.log.warn('ALLOW_INSECURE_DEFAULTS is on: published secrets are accepted. Never use this in production.');
+  }
+  if (config.databaseUrl.includes(':scanner_dev_password@')) {
+    app.log.warn('POSTGRES_PASSWORD is still the published default. See docs/DEPLOYMENT.md to change it.');
+  }
 
   await app.register(cors, {
     origin: config.corsOrigin === '*' ? true : config.corsOrigin,
     credentials: true,
+    exposedHeaders: ['Retry-After'],
   });
 
   const { db, pool } = createDb(config.databaseUrl);
 
-  await app.register(jwt, {
-    secret: config.jwtSecret,
-    trusted: createSessionVerifier(db),
-  });
+  await app.register(jwt, sessionJwtOptions(db, config.jwtSecret));
 
   const queueService = createQueueService(config.redisUrl);
+  const attemptStore = createRedisAttemptStore(config.redisUrl);
+  const limiter = createAttemptLimiter(withFallback(attemptStore, createMemoryAttemptStore()));
 
   app.get('/api/health', async () => {
     return {
@@ -43,7 +56,10 @@ export async function buildServer() {
     };
   });
 
-  await registerAuthRoutes(app, db, { allowRegistration: config.allowRegistration });
+  await registerAuthRoutes(app, db, {
+    allowRegistration: config.allowRegistration,
+    limiter,
+  });
   await registerUserRoutes(app, db);
   await registerCredentialRoutes(app, db, config.masterEncryptionKey);
   await registerTemplateRoutes(app, db, config.masterEncryptionKey);
@@ -58,6 +74,7 @@ export async function buildServer() {
   await syncEgressAllowlistFromDb(db, config.egressAllowlistFile, app.log);
 
   app.addHook('onClose', async () => {
+    attemptStore.close();
     await queueService.close();
     await pool.end();
   });
@@ -66,7 +83,10 @@ export async function buildServer() {
 }
 
 async function start() {
-  const { app, config } = await buildServer();
+  const { app, config } = await buildServer().catch((err: unknown) => {
+    console.error(`[api] Cannot start: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  });
   try {
     await app.listen({ port: config.port, host: config.host });
   } catch (err) {

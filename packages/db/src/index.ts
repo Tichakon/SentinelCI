@@ -1,6 +1,8 @@
 export * from './schema.js';
 export { encryptSecret, decryptSecret } from './crypto.js';
-export { resolveVaultMasterKey, DEFAULT_DEV_VAULT_KEY } from './vault-key.js';
+export { allowsInsecureDefaults, resolveVaultMasterKey, DEFAULT_DEV_VAULT_KEY } from './vault-key.js';
+export { planVaultRotation } from './vault-rotation.js';
+export type { EncryptedRow, VaultRotationPlan } from './vault-rotation.js';
 export {
   normalizeCredentialPayload,
   parseGitPatPayload,

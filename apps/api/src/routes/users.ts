@@ -46,7 +46,7 @@ export async function registerUserRoutes(app: FastifyInstance, db: Database): Pr
     if (!parsed.success) {
       return reply.code(400).send({ error: 'Invalid input', details: parsed.error.flatten() });
     }
-    const passwordHash = hashPassword(parsed.data.password);
+    const passwordHash = await hashPassword(parsed.data.password);
     const created = await db.transaction(async (tx) => {
       await lockUserChanges(tx);
       return createUser(tx, { email: parsed.data.email, passwordHash, role: 'member' });

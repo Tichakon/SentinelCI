@@ -6,8 +6,6 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-scanner}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-scanner_dev_password}
       POSTGRES_DB: ${POSTGRES_DB:-gitlab_ci_scanner}
-    ports:
-      - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -21,8 +19,6 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    ports:
-      - "6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -47,8 +43,6 @@ services:
       SWARM: 0
       SECRETS: 0
       BUILD: 0
-    ports:
-      - "127.0.0.1:2375:2375"
     networks:
       - scanner_internal
 
@@ -81,8 +75,10 @@ services:
       HOST: 0.0.0.0
       DATABASE_URL: postgresql://${POSTGRES_USER:-scanner}:${POSTGRES_PASSWORD:-scanner_dev_password}@postgres:5432/${POSTGRES_DB:-gitlab_ci_scanner}
       REDIS_URL: redis://redis:6379
-      VAULT_MASTER_KEY: ${VAULT_MASTER_KEY:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
-      JWT_SECRET: ${JWT_SECRET:-change-me-in-production-jwt-secret}
+      VAULT_MASTER_KEY: ${VAULT_MASTER_KEY:-}
+      JWT_SECRET: ${JWT_SECRET:-}
+      ALLOW_INSECURE_DEFAULTS: ${ALLOW_INSECURE_DEFAULTS:-false}
+      TRUST_PROXY: ${TRUST_PROXY:-}
       ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-false}
       DEFECTDOJO_URL: ${DEFECTDOJO_URL:-}
       DEFECTDOJO_API_TOKEN: ${DEFECTDOJO_API_TOKEN:-}
@@ -118,9 +114,10 @@ services:
       DOCKER_PROXY_HOST: http://docker-proxy:2375
       EGRESS_PROXY_URL: http://egress-proxy:3128
       JOB_NETWORK_NAME: ${JOB_NETWORK_NAME:-security_scanner_jobs}
-      VAULT_MASTER_KEY: ${VAULT_MASTER_KEY:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}
+      VAULT_MASTER_KEY: ${VAULT_MASTER_KEY:-}
       ARTIFACTS_DIR: /app/artifacts
       WORKSPACES_DIR: /app/workspaces
+      ALLOW_INSECURE_DEFAULTS: ${ALLOW_INSECURE_DEFAULTS:-false}
       WORKSPACE_VOLUME_NAME: ${WORKSPACE_VOLUME_NAME:-security_scanner_workspaces}
       WORKSPACE_ORPHAN_MAX_AGE_HOURS: ${WORKSPACE_ORPHAN_MAX_AGE_HOURS:-6}
       ARTIFACT_RETENTION_DAYS: ${ARTIFACT_RETENTION_DAYS:-0}

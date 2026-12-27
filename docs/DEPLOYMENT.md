@@ -13,9 +13,9 @@
 | `web` | หน้าเว็บ Next.js | `3010` (แมปจาก 3000 ใน container) |
 | `api` | REST API + SSE Live Logs (Fastify) | `4000` |
 | `worker` | BullMQ Worker รันงานสแกนใน Job Container | ไม่เปิด |
-| `postgres` | ฐานข้อมูล PostgreSQL 16 | `5432` |
-| `redis` | คิวงานและ Pub/Sub ของ Live Logs | `6379` |
-| `docker-proxy` | Docker Socket Proxy (ให้ worker คุย Docker โดยจำกัดสิทธิ์) | `127.0.0.1:2375` |
+| `postgres` | ฐานข้อมูล PostgreSQL 16 | ไม่เปิด |
+| `redis` | คิวงานและ Pub/Sub ของ Live Logs | ไม่เปิด |
+| `docker-proxy` | Docker Socket Proxy (ให้ worker คุย Docker โดยจำกัดสิทธิ์) | ไม่เปิด |
 | `egress-proxy` | Squid Allowlist Proxy ควบคุมโดเมนที่งานสแกนออกไปได้ | ไม่เปิด |
 
 Profile เสริมสำหรับทดสอบบนเครื่องเดียว (ไม่ใช้ใน Production):
@@ -67,10 +67,12 @@ cp .env.example .env
 
 | ตัวแปร | ความหมาย | วิธีสร้าง/ตั้งค่า |
 |---|---|---|
-| `VAULT_MASTER_KEY` | คีย์หลักของ Credential Vault (AES-256-GCM) ใช้เข้ารหัส Git PAT/SSH Key | `openssl rand -hex 32` ห้ามเปลี่ยนภายหลังโดยไม่ย้ายข้อมูล เพราะข้อมูลที่เข้ารหัสไว้จะถอดไม่ได้ |
-| `JWT_SECRET` | คีย์ลงนาม JWT | `openssl rand -base64 48` |
+| `VAULT_MASTER_KEY` | คีย์หลักของ Credential Vault (AES-256-GCM) ใช้เข้ารหัส Git PAT/SSH Key | `openssl rand -hex 32` ถ้ามีข้อมูลแล้วห้ามแก้ค่าตรง ๆ ให้ทำตามหัวข้อ "เปลี่ยน `VAULT_MASTER_KEY`" |
+| `JWT_SECRET` | คีย์ลงนาม JWT (อย่างน้อย 32 ตัวอักษร) | `openssl rand -hex 32` เปลี่ยนได้ทุกเมื่อ ทุกคนต้องเข้าสู่ระบบใหม่หนึ่งครั้ง |
 | `POSTGRES_PASSWORD` | รหัสผ่าน PostgreSQL | ตั้งรหัสที่เดายาก และอัปเดต `DATABASE_URL` ให้ตรงกัน |
 | `DATABASE_URL` | ใช้โดยเครื่องมือภายนอกและสคริปต์ที่รันบนโฮสต์ | ต้องตรงกับ `POSTGRES_*` |
+
+> `api` และ `worker` **จะไม่เริ่มทำงาน** ถ้า `VAULT_MASTER_KEY` หรือ `JWT_SECRET` (เฉพาะ `api`) ว่าง หรือยังเป็นค่าที่เผยแพร่ใน repo นี้ ดูสาเหตุได้จาก `docker compose logs api worker`
 
 ตัวแปรที่ต้องตั้งตามสภาพแวดล้อม
 
@@ -84,6 +86,8 @@ cp .env.example .env
 | `SONARQUBE_PUBLIC_URL` | `http://localhost:9000` | URL ที่ผู้ใช้เปิดดู SonarQube ได้ |
 | `EGRESS_INTERNAL_HOSTS` | ว่าง | ชื่อ host ภายในองค์กร (IP วง Private) ที่งานสแกนเข้าถึงได้บนพอร์ต `80`/`443` คั่นด้วยจุลภาค รับเฉพาะชื่อเต็ม (ไม่รับ IP และ wildcard) เช่น SonarQube หรือ Registry ภายใน **งานสแกนทุกงานเข้าถึง host เหล่านี้ได้** ใส่เท่าที่จำเป็น (DefectDojo ไม่ต้องใส่) แก้แล้วให้รัน `docker compose up -d egress-proxy` ถ้า IP ของ host อยู่ในช่วงเดียวกับ Docker network (เช่น `172.18.0.0/16`) ต้องตั้ง `default-address-pools` ใน `daemon.json` |
 | `ALLOW_REGISTRATION` | `false` | เปิดให้สมัครสมาชิกเองหรือไม่ บัญชีแรกของระบบสมัครได้เสมอและเป็น `admin` จึงควรสมัครทันทีหลังติดตั้ง จากนั้นให้ admin สร้างบัญชีอื่น |
+| `TRUST_PROXY` | ว่าง | IP หรือช่วง IP ของ Reverse Proxy คั่นด้วยจุลภาค ใช้หา IP จริงของผู้ใช้เพื่อจำกัดการเข้าสู่ระบบ ดูหัวข้อ 8 |
+| `ALLOW_INSECURE_DEFAULTS` | `false` | ยอมให้ใช้ค่าลับที่เผยแพร่ใน repo ใช้เฉพาะเครื่องทดลองที่ไม่มีข้อมูลจริง |
 | `WORKER_CONCURRENCY` | `2` | จำนวนงานสแกนที่รันพร้อมกันต่อ worker ปรับตาม CPU/RAM |
 | `WORKSPACE_ORPHAN_MAX_AGE_HOURS` | `6` | อายุขั้นต่ำ (ชั่วโมง) ของโฟลเดอร์ `scanner-ws-*` ที่ค้างก่อนถูก worker กวาดทิ้งในรอบรายชั่วโมง (ตอน worker เริ่มระบบจะกวาดทันทีเฉพาะสแกนที่ไม่ได้อยู่สถานะ `running`/`queued`) |
 | `ARTIFACT_RETENTION_DAYS` | `0` | จำนวนวันเก็บไฟล์ Artifacts ใต้ `/app/artifacts/<scanId>/` (`0` = ไม่ลบอัตโนมัติ); เมื่อเปิดใช้งาน ระบบจะ **ไม่ลบ** ผลสแกนล่าสุดที่สำเร็จของแต่ละโปรเจกต์ และไม่ลบงานที่กำลังรันอยู่ |
@@ -176,7 +180,9 @@ docker compose up -d --build web
 ```
 
 **ข้อแนะนำด้านความปลอดภัยสำหรับ Production**
-- แก้ `docker-compose.yml` ให้ `postgres` และ `redis` ไม่เปิดพอร์ตออกนอกเครื่อง (ลบส่วน `ports:` ของสองบริการนี้) เพราะค่าเริ่มต้นเปิด `5432` และ `6379` ไว้บน Host
+- `postgres`, `redis` และ `docker-proxy` ไม่เปิดพอร์ตออกนอกเครื่อง ห้ามเพิ่ม `ports:` กลับเข้าไป
+- ตั้ง `TRUST_PROXY` เป็น IP ที่ `api` เห็นว่า Reverse Proxy ติดต่อเข้ามา (ดูช่อง `remoteAddress` ใน `docker compose logs api`) ถ้าไม่ตั้ง ผู้ใช้ทุกคนจะนับเป็น IP เดียวกัน คนที่ใส่รหัสผิดบ่อยอาจทำให้คนอื่นเข้าสู่ระบบไม่ได้ชั่วคราว
+- เมื่อตั้ง `TRUST_PROXY` แล้ว ต้องปิดไม่ให้ภายนอกเข้าพอร์ต `4000` โดยตรง และให้ Reverse Proxy เขียนทับหรือต่อท้าย `X-Forwarded-For`
 - ตั้งค่า Firewall ให้เปิดเฉพาะ `80`, `443` และ SSH ที่จำกัด IP ได้
 - `docker-proxy` ต้องมีสิทธิ์ `privileged` และ mount Docker socket ห้ามเปิดสิทธิ์ `EXEC`, `SWARM`, `SECRETS`, `BUILD` เพิ่มโดยไม่ได้รับอนุมัติจากผู้ดูแลความปลอดภัย
 - ห้ามเปลี่ยนค่าความปลอดภัยของ Job Container (`Privileged: false`, `CapDrop: ['ALL']`, `no-new-privileges`, `ReadonlyRootfs`, Egress Allowlist) ไม่ว่ากรณีใด
@@ -216,6 +222,44 @@ docker compose exec -T postgres pg_dump -U scanner gitlab_ci_scanner > backup-$(
 
 (ปรับชื่อผู้ใช้และชื่อฐานข้อมูลให้ตรงกับ `.env`)
 
+### เปลี่ยน `VAULT_MASTER_KEY` (Changing VAULT_MASTER_KEY)
+
+ใช้เมื่อระบบเดิมยังใช้คีย์เริ่มต้น หรือสงสัยว่าคีย์รั่ว สคริปต์เปลี่ยนให้ครบทุกรายการหรือไม่เปลี่ยนเลย และรันซ้ำได้
+
+1. สำรองฐานข้อมูลตามคำสั่งด้านบน และเก็บคีย์เดิมไว้จนกว่าจะตรวจเสร็จ
+2. หยุดบริการ: `docker compose stop api worker`
+3. สร้างคีย์ใหม่ด้วย `openssl rand -hex 32` แล้วใส่ใน `VAULT_MASTER_KEY` ของ `.env`
+4. build image ใหม่ แล้วเข้ารหัสข้อมูลเดิมด้วยคีย์ใหม่
+
+   ถ้าเดิมใช้คีย์เริ่มต้น (ไม่เคยตั้ง `VAULT_MASTER_KEY`)
+
+   ```bash
+   docker compose build api worker
+   docker compose run --rm --no-deps api npx tsx apps/api/src/scripts/rotate-vault-key.ts --from-default
+   ```
+
+   ถ้าเดิมตั้งคีย์เอง ให้พิมพ์คีย์เดิมตอนระบบถาม (ไม่ค้างในประวัติคำสั่ง)
+
+   ```bash
+   read -rs OLD_VAULT_MASTER_KEY && export OLD_VAULT_MASTER_KEY
+   docker compose run --rm --no-deps -e OLD_VAULT_MASTER_KEY api npx tsx apps/api/src/scripts/rotate-vault-key.ts
+   unset OLD_VAULT_MASTER_KEY
+   ```
+
+5. เมื่อขึ้น `Done:` แล้ว เปิดระบบด้วย `docker compose up -d` และกด **Test** ที่ Credential หนึ่งรายการ
+
+ไฟล์สำรองที่ทำก่อนเปลี่ยนยังถอดรหัสได้ด้วยคีย์เดิม ถ้าคีย์เดิมรั่วหรือเป็นคีย์เริ่มต้น ให้ลบไฟล์สำรองเก่า และออก token ใหม่ที่ต้นทาง
+
+### เปลี่ยน `POSTGRES_PASSWORD` ของระบบที่ใช้งานแล้ว
+
+แก้ใน `.env` อย่างเดียวไม่พอ ต้องเปลี่ยนในฐานข้อมูลก่อน
+
+```bash
+docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\password"'
+```
+
+จากนั้นแก้ `POSTGRES_PASSWORD` และ `DATABASE_URL` ใน `.env` ให้ตรงกัน แล้วรัน `docker compose up -d`
+
 ### การดูแลพื้นที่ดิสก์และล้าง Docker Image / Build Cache เก่า
 
 - **Workspace กำพร้า (`scanner_workspaces`):** `worker` จะกวาดโฟลเดอร์ `scanner-ws-*` ที่ค้างจากการล้ม/รีสตาร์ตกลางสแกนโดยอัตโนมัติตอนเริ่มระบบและทุก 1 ชั่วโมง (ควบคุมอายุผ่าน `WORKSPACE_ORPHAN_MAX_AGE_HOURS` ค่าเริ่มต้น `6` ชั่วโมง) โดยไม่แตะงานที่กำลัง `running`/`queued`
@@ -236,6 +280,8 @@ docker compose exec -T postgres pg_dump -U scanner gitlab_ci_scanner > backup-$(
 | อาการ | สาเหตุที่เป็นไปได้ | วิธีแก้ |
 |---|---|---|
 | `api` ขึ้นแต่ตารางไม่มี หรือ error เรื่อง relation | ยังไม่ได้รัน `drizzle-kit push` | ทำตามหัวข้อ 6 |
+| `api` หรือ `worker` รีสตาร์ตซ้ำ และ log ขึ้น `Cannot start` | ค่าลับใน `.env` ว่างหรือเป็นค่าเริ่มต้น | ตั้งค่าตามหัวข้อ 4 ถ้ามีข้อมูลเดิมให้เปลี่ยน `VAULT_MASTER_KEY` ตามหัวข้อ 10 |
+| เข้าสู่ระบบแล้วขึ้นว่าลองหลายครั้งเกินไป | ใส่รหัสผิดเกินกำหนด | รอตามเวลาที่แจ้ง (ไม่เกิน 15 นาที) ถ้าเกิดกับหลายคนพร้อมกันให้ตั้ง `TRUST_PROXY` |
 | หน้าเว็บเรียก API ไม่ได้ (Network error) | `NEXT_PUBLIC_API_URL` ไม่ตรงกับ URL ที่เบราว์เซอร์ใช้ หรือยังไม่ build ใหม่ | แก้ `.env` แล้ว `docker compose up -d --build web` |
 | งานสแกนล้มเหลวตั้งแต่เริ่ม เกี่ยวกับ network หรือ volume | `JOB_NETWORK_NAME` / `WORKSPACE_VOLUME_NAME` ไม่ตรงกับชื่อโปรเจกต์ | ทำตามหัวข้อ 4 |
 | `egress-proxy` รีสตาร์ตซ้ำ | รอไฟล์ Allowlist ยังไม่มีข้อมูล (รอ 60 วินาทีแล้ว timeout) | ดู `docker compose logs egress-proxy` และตรวจว่า `api` เขียนไฟล์ได้ |
@@ -258,6 +304,6 @@ docker compose logs --tail=200 api worker egress-proxy
 - [ ] ตั้ง `JOB_NETWORK_NAME` และ `WORKSPACE_VOLUME_NAME` ให้ตรงกับชื่อโปรเจกต์
 - [ ] ตั้งค่า `DEFECTDOJO_URL`, `DEFECTDOJO_API_TOKEN`, `SONARQUBE_PUBLIC_URL` ตามระบบจริง
 - [ ] รัน `drizzle-kit push` สำเร็จ และ `/api/health` ตอบสนอง
-- [ ] ตั้ง HTTPS ผ่าน Reverse Proxy แล้ว และปิดพอร์ต `5432`, `6379` จากภายนอก
+- [ ] ตั้ง HTTPS ผ่าน Reverse Proxy แล้ว ตั้ง `TRUST_PROXY` และปิดพอร์ต `4000` จากภายนอก
 - [ ] ตั้ง Backup อัตโนมัติสำหรับ `postgres_data` และ `scanner_artifacts`
 - [ ] ทดสอบสแกนโปรเจกต์ตัวอย่างหนึ่งครั้งจนได้ผลลัพธ์ก่อนส่งให้ผู้ใช้จริง

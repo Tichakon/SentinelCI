@@ -17,7 +17,7 @@ import { validateGitUrl } from '../services/git-sync.js';
 import { ensureProjectForRepo } from '../services/project-resolver.js';
 import { parseIgnorePaths } from '../services/ignore-paths.js';
 import type { QueueService } from '../services/queue.js';
-import { loadConfig } from '../config.js';
+import { resolveCorsOrigin } from '../config.js';
 
 const MAX_LOG_BYTES = 512 * 1024;
 
@@ -32,7 +32,7 @@ export function sanitizeFileSegment(value: string): string {
  * only the configured origin is allowed.
  */
 function buildSseCorsHeaders(requestOrigin: string | undefined): Record<string, string> {
-  const configured = loadConfig().corsOrigin;
+  const configured = resolveCorsOrigin(process.env);
   const headers: Record<string, string> = { Vary: 'Origin' };
   if (!requestOrigin) {
     return headers;
