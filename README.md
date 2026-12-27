@@ -22,6 +22,7 @@
   - Incremental artifact extraction as each job completes, with downloads and sandboxed `.html` report preview.
   - Read-only parsers for **SARIF 2.1.0**, **Semgrep JSON**, **Trivy JSON** (vulnerabilities, misconfigurations, and secrets), **Gitleaks JSON**, and **SonarQube** issues.
   - Offline **EOL / EOS detection** for runtimes, Docker base images, and frameworks powered by `endoflife.date` snapshots.
+  - **Project readiness** check for missing lockfiles, committed `.env` files and missing ignore files.
 - **Projects, Groups & Bulk Git Import**
   - Automatic project grouping by Git URL with custom Project Groups and dashboard metrics based on each project's latest completed scan.
   - Bulk import repositories from GitHub, GitLab, and self-hosted Git providers using Personal Access Tokens with SSRF protection.

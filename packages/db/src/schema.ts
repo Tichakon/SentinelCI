@@ -39,6 +39,21 @@ export interface ScanEolReport {
   items: ScanEolItem[];
 }
 
+export interface ScanReadinessCheck {
+  id: string;
+  severity: 'important' | 'recommended';
+  status: 'pass' | 'fail' | 'na';
+  paths: string[];
+  pathCount: number;
+}
+
+export interface ScanReadinessReport {
+  checkedAt: string;
+  stacks: string[];
+  counts: { important: number; recommended: number; pass: number; na: number };
+  checks: ScanReadinessCheck[];
+}
+
 export interface ResourceLimitsConfig {
   cpuLimit?: number;
   memoryMb?: number;
@@ -183,6 +198,8 @@ export const scans = pgTable('scans', {
   status: text('status').notNull().default('queued'),
   summaryCountsJson: jsonb('summary_counts_json').$type<ScanSummaryCounts>(),
   eolReportJson: jsonb('eol_report_json').$type<ScanEolReport>(),
+  // Missing or misplaced project files (null = scanned before this check existed)
+  readinessReportJson: jsonb('readiness_report_json').$type<ScanReadinessReport>(),
   defectdojoEngagementUrl: text('defectdojo_engagement_url'),
   sonarqubeUrl: text('sonarqube_url'),
   errorMessage: text('error_message'),

@@ -15,6 +15,7 @@ import {
   type ScanRecord,
 } from '@/lib/api';
 import { EolStatusCard } from '@/components/EolStatusCard';
+import { ReadinessCard } from '@/components/ReadinessCard';
 import { formatLogEvent } from '@/lib/log-stream-format';
 import { groupJobsByStage, type StageAggregateStatus } from '@/lib/pipeline-stages';
 
@@ -761,6 +762,7 @@ export default function ScanDetailPage() {
           </div>
 
           {scan?.eolReportJson && <EolStatusCard report={scan.eolReportJson} />}
+          {scan?.readinessReportJson && <ReadinessCard report={scan.readinessReportJson} />}
 
           {/* Tabs */}
           <div className="border-b border-slate-800">

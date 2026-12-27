@@ -112,6 +112,21 @@ export interface ScanEolReport {
   items: ScanEolItem[];
 }
 
+export interface ScanReadinessCheck {
+  id: string;
+  severity: 'important' | 'recommended';
+  status: 'pass' | 'fail' | 'na';
+  paths: string[];
+  pathCount: number;
+}
+
+export interface ScanReadinessReport {
+  checkedAt: string;
+  stacks: string[];
+  counts: { important: number; recommended: number; pass: number; na: number };
+  checks: ScanReadinessCheck[];
+}
+
 export interface ScanRecord {
   id: string;
   projectId?: string | null;
@@ -126,6 +141,7 @@ export interface ScanRecord {
   status: string;
   summaryCountsJson: ScanSummaryCounts | null;
   eolReportJson?: ScanEolReport | null;
+  readinessReportJson?: ScanReadinessReport | null;
   defectdojoEngagementUrl: string | null;
   sonarqubeUrl: string | null;
   errorMessage: string | null;

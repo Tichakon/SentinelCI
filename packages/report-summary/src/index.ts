@@ -2,6 +2,13 @@ export { parseSarifSummary } from './sarif.js';
 export { parseReportAuto } from './detector.js';
 export { computeSeverityCounts } from './types.js';
 export { detectRepoEolFromFiles } from './eol.js';
+export { detectProjectReadiness, needsReadinessContent } from './readiness.js';
+export type {
+  ReadinessCheck,
+  ReadinessFile,
+  ReadinessReport,
+  ReadinessRuleId,
+} from './readiness.js';
 export { EOL_SNAPSHOT_DATE } from './eol-data.js';
 export type {
   Severity,

@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The YAML editor is served by the `web` app instead of a public CDN, so it also works without internet access, and uses a patched `dompurify`.
 
 ### Added
+- Project readiness card on the scan result page: missing lockfile, unpinned Python packages, committed `.env`, missing `.gitignore` and `.dockerignore`. Advisory only; adds the `scans.readiness_report_json` column (issue 010).
 - Scanner secret selection per project, and sharing of a scanner secret with individual members by an admin. Two selected secrets cannot set the same variable (issues 036, 013).
 - User management for admins, self-service password change, and claiming of ownerless credentials in `/settings`.
 - `rotate-vault-key` script to change `VAULT_MASTER_KEY` without losing stored credentials, and the `TRUST_PROXY` and `ALLOW_INSECURE_DEFAULTS` settings.
