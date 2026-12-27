@@ -6,6 +6,7 @@ import {
   extractProjectNameFromUrl,
   normalizeRepoUrl,
   projectGroups,
+  projectMembers,
   projects,
   repoUrlMatchKey,
   scans,
@@ -15,6 +16,13 @@ import {
 import { authenticate, canAccessOwnedResource, isAdmin } from './auth.js';
 import { validateGitUrl } from '../services/git-sync.js';
 import { findProjectByRepoUrl } from '../services/project-resolver.js';
+import {
+  denyRole,
+  getProjectAccess,
+  insertOwnedProject,
+  keepBindingsUsableBy,
+  visibleScans,
+} from '../services/project-access.js';
 import { selectLatestCompletedScanPerProject } from '../services/dashboard-summary.js';
 import { ALLOWED_GROUP_COLORS } from './project-groups.js';
 import { parseIgnorePaths } from '../services/ignore-paths.js';
@@ -73,12 +81,24 @@ export async function registerProjectRoutes(
     async (request, reply) => {
       const query = request.query as { groupId?: string };
 
-      const [userProjects, userScans, allTemplates, allCredentials, userGroups] =
+      const admin = isAdmin(request.user);
+      const [projectRows, userScans, allTemplates, allCredentials, userGroups] =
         await Promise.all([
           db
-            .select()
+            .select({
+              project: projects,
+              role: projectMembers.role,
+              groupId: projectMembers.groupId,
+            })
             .from(projects)
-            .where(eq(projects.createdBy, request.user.id))
+            .leftJoin(
+              projectMembers,
+              and(
+                eq(projectMembers.projectId, projects.id),
+                eq(projectMembers.userId, request.user.id),
+              ),
+            )
+            .where(admin ? undefined : eq(projectMembers.userId, request.user.id))
             .orderBy(desc(projects.updatedAt)),
           db
             .select({
@@ -90,10 +110,10 @@ export async function registerProjectRoutes(
               createdAt: scans.createdAt,
             })
             .from(scans)
-            .where(eq(scans.createdBy, request.user.id))
+            .where(visibleScans(db, request.user))
             .orderBy(desc(scans.createdAt)),
           db.select({ id: templates.id, name: templates.name }).from(templates),
-          isAdmin(request.user)
+          admin
             ? db
                 .select({
                   id: credentials.id,
@@ -118,6 +138,14 @@ export async function registerProjectRoutes(
             .from(projectGroups)
             .where(eq(projectGroups.createdBy, request.user.id)),
         ]);
+
+      // The group is the viewer's own; an admin sees every project with owner rights
+      const userProjects = projectRows.map(({ project, role, groupId }) => ({
+        ...project,
+        groupId: groupId ?? null,
+        role: admin ? ('owner' as const) : role,
+        isMember: role !== null,
+      }));
 
       const accessibleCredentials = allCredentials.filter((c) =>
         canAccessOwnedResource(c.createdBy, request.user),
@@ -178,15 +206,16 @@ export async function registerProjectRoutes(
         return reply.code(400).send({ error: 'Invalid project ID' });
       }
 
-      const [project] = await db
+      const [row] = await db
         .select()
         .from(projects)
-        .where(and(eq(projects.id, params.data.id), eq(projects.createdBy, request.user.id)))
+        .where(eq(projects.id, params.data.id))
         .limit(1);
-
-      if (!project) {
+      const access = row ? await getProjectAccess(db, row.id, request.user) : null;
+      if (!row || !access) {
         return reply.code(404).send({ error: 'Project not found' });
       }
+      const project = { ...row, ...access };
 
       const [projectScans, defaultTemplate, defaultCredential, groupRow] = await Promise.all([
         db
@@ -324,19 +353,24 @@ export async function registerProjectRoutes(
 
       const name = parsed.data.name || extractProjectNameFromUrl(normalizedUrl);
 
-      const [created] = await db
-        .insert(projects)
-        .values({
+      const created = await insertOwnedProject(
+        db,
+        request.user.id,
+        {
           name,
           repoUrl: normalizedUrl,
           defaultBranch: parsed.data.defaultBranch,
           defaultTemplateId: parsed.data.defaultTemplateId ?? null,
           defaultCredentialId: parsed.data.defaultCredentialId ?? null,
-          groupId: parsed.data.groupId ?? null,
           ignorePaths,
-          createdBy: request.user.id,
-        })
-        .returning();
+        },
+        parsed.data.groupId ?? null,
+      );
+      if (!created) {
+        return reply.code(409).send({
+          error: 'A project with this repository URL already exists',
+        });
+      }
 
       // Link any existing unlinked scans for this user with the same repository
       const unlinkedScans = await db
@@ -378,10 +412,21 @@ export async function registerProjectRoutes(
       const [existing] = await db
         .select()
         .from(projects)
-        .where(and(eq(projects.id, params.data.id), eq(projects.createdBy, request.user.id)))
+        .where(eq(projects.id, params.data.id))
         .limit(1);
-
-      if (!existing) {
+      const access = existing ? await getProjectAccess(db, existing.id, request.user) : null;
+      // The group is personal, so every member may set it; the rest belongs to the project
+      const { groupId: nextGroupId, ...projectChanges } = parsed.data;
+      const changesProject = Object.values(projectChanges).some((value) => value !== undefined);
+      const denied = denyRole(
+        access?.role,
+        changesProject ? 'editor' : 'viewer',
+        'Project not found',
+      );
+      if (denied) {
+        return reply.code(denied.code).send(denied.body);
+      }
+      if (!existing || !access) {
         return reply.code(404).send({ error: 'Project not found' });
       }
 
@@ -408,12 +453,21 @@ export async function registerProjectRoutes(
           });
         }
 
-        const dup = await findProjectByRepoUrl(
-          db,
-          request.user.id,
-          nextRepoUrl,
-          existing.id,
-        );
+        // Scans send Git credentials and secrets to this address, so only owners may change it
+        const urlDenied =
+          nextRepoUrl !== existing.repoUrl ? denyRole(access.role, 'owner', 'Project not found') : null;
+        if (urlDenied) {
+          return reply.code(urlDenied.code).send(urlDenied.body);
+        }
+
+        const dup =
+          nextRepoUrl !== existing.repoUrl
+            ? ((await findProjectByRepoUrl(db, request.user.id, nextRepoUrl, existing.id)) ??
+              // The unique index is per creator, who may be someone other than the caller
+              (existing.createdBy && existing.createdBy !== request.user.id
+                ? await findProjectByRepoUrl(db, existing.createdBy, nextRepoUrl, existing.id)
+                : null))
+            : null;
         if (dup) {
           return reply.code(409).send({
             error: 'Another project with this repository URL already exists',
@@ -432,24 +486,36 @@ export async function registerProjectRoutes(
         }
       }
 
-      if (parsed.data.defaultCredentialId) {
+      const repoChanged = nextRepoUrl !== existing.repoUrl;
+      let nextCredentialId =
+        parsed.data.defaultCredentialId !== undefined
+          ? parsed.data.defaultCredentialId
+          : existing.defaultCredentialId;
+      // Another member's credential may stay the default, but not be chosen or sent to a new address
+      if (nextCredentialId && (repoChanged || nextCredentialId !== existing.defaultCredentialId)) {
         const [cred] = await db
           .select({ id: credentials.id, createdBy: credentials.createdBy })
           .from(credentials)
-          .where(eq(credentials.id, parsed.data.defaultCredentialId))
+          .where(eq(credentials.id, nextCredentialId))
           .limit(1);
         if (!cred || !canAccessOwnedResource(cred.createdBy, request.user)) {
-          return reply.code(404).send({ error: 'Selected credential not found' });
+          if (nextCredentialId !== existing.defaultCredentialId) {
+            return reply.code(404).send({ error: 'Selected credential not found' });
+          }
+          nextCredentialId = null;
         }
       }
 
-      if (parsed.data.groupId) {
+      if (nextGroupId && !access.isMember) {
+        return reply.code(400).send({ error: 'Only project members can put it in a group' });
+      }
+      if (nextGroupId) {
         const [grp] = await db
           .select({ id: projectGroups.id })
           .from(projectGroups)
           .where(
             and(
-              eq(projectGroups.id, parsed.data.groupId),
+              eq(projectGroups.id, nextGroupId),
               eq(projectGroups.createdBy, request.user.id),
             ),
           )
@@ -459,29 +525,50 @@ export async function registerProjectRoutes(
         }
       }
 
-      const [updated] = await db
-        .update(projects)
-        .set({
-          name: parsed.data.name ?? existing.name,
-          repoUrl: nextRepoUrl,
-          defaultBranch: parsed.data.defaultBranch ?? existing.defaultBranch,
-          defaultTemplateId:
-            parsed.data.defaultTemplateId !== undefined
-              ? parsed.data.defaultTemplateId
-              : existing.defaultTemplateId,
-          defaultCredentialId:
-            parsed.data.defaultCredentialId !== undefined
-              ? parsed.data.defaultCredentialId
-              : existing.defaultCredentialId,
-          groupId:
-            parsed.data.groupId !== undefined ? parsed.data.groupId : existing.groupId,
-          ignorePaths: nextIgnorePaths !== undefined ? nextIgnorePaths : existing.ignorePaths,
-          updatedAt: new Date(),
-        })
-        .where(eq(projects.id, existing.id))
-        .returning();
+      const updated = await db.transaction(async (tx) => {
+        if (nextGroupId !== undefined) {
+          await tx
+            .update(projectMembers)
+            .set({ groupId: nextGroupId })
+            .where(
+              and(
+                eq(projectMembers.projectId, existing.id),
+                eq(projectMembers.userId, request.user.id),
+              ),
+            );
+        }
+        if (!changesProject) {
+          return existing;
+        }
+        if (repoChanged) {
+          await keepBindingsUsableBy(tx, existing.id, request.user.id);
+        }
+        const [row] = await tx
+          .update(projects)
+          .set({
+            name: parsed.data.name ?? existing.name,
+            repoUrl: nextRepoUrl,
+            defaultBranch: parsed.data.defaultBranch ?? existing.defaultBranch,
+            defaultTemplateId:
+              parsed.data.defaultTemplateId !== undefined
+                ? parsed.data.defaultTemplateId
+                : existing.defaultTemplateId,
+            defaultCredentialId: nextCredentialId,
+            ignorePaths: nextIgnorePaths !== undefined ? nextIgnorePaths : existing.ignorePaths,
+            updatedAt: new Date(),
+          })
+          .where(eq(projects.id, existing.id))
+          .returning();
+        return row;
+      });
 
-      return reply.send({ project: updated });
+      return reply.send({
+        project: {
+          ...updated,
+          ...access,
+          groupId: nextGroupId !== undefined && access.isMember ? nextGroupId : access.groupId,
+        },
+      });
     },
   );
 
@@ -627,18 +714,22 @@ export async function registerProjectRoutes(
         }
 
         const name = item.name || extractProjectNameFromUrl(normalizedUrl);
-        const [created] = await db
-          .insert(projects)
-          .values({
+        const created = await insertOwnedProject(
+          db,
+          request.user.id,
+          {
             name,
             repoUrl: normalizedUrl,
             defaultBranch: item.defaultBranch || 'main',
             defaultTemplateId: data.defaultTemplateId ?? null,
             defaultCredentialId: data.credentialId ?? null,
-            groupId: targetGroupId,
-            createdBy: request.user.id,
-          })
-          .returning();
+          },
+          targetGroupId,
+        );
+        if (!created) {
+          skipped.push({ repoUrl: normalizedUrl, reason: 'already_exists' });
+          continue;
+        }
 
         createdProjects.push(created);
       }
@@ -663,11 +754,14 @@ export async function registerProjectRoutes(
       const [existing] = await db
         .select({ id: projects.id })
         .from(projects)
-        .where(and(eq(projects.id, params.data.id), eq(projects.createdBy, request.user.id)))
+        .where(eq(projects.id, params.data.id))
         .limit(1);
-
-      if (!existing) {
-        return reply.code(404).send({ error: 'Project not found' });
+      const access = existing ? await getProjectAccess(db, existing.id, request.user) : null;
+      const denied = denyRole(access?.role, 'owner', 'Project not found');
+      if (denied || !existing) {
+        return reply
+          .code(denied?.code ?? 404)
+          .send(denied?.body ?? { error: 'Project not found' });
       }
 
       await db.delete(projects).where(eq(projects.id, existing.id));

@@ -66,7 +66,7 @@ export function ProjectSecretsCard({ projectId }: { projectId: string }) {
             Secret ที่ใช้ตอนสแกน
           </h2>
           <p className="mt-0.5 text-xs text-slate-400">
-            ตัวที่ไม่ได้เลือกจะไม่ถูกส่งเข้าสแกนของโปรเจกต์นี้
+            ใช้เฉพาะตอนที่คนสั่งสแกนมีสิทธิ์ใน Secret นั้น สมาชิกแต่ละคนเลือกของตัวเอง
           </p>
         </div>
         <div className="flex items-center gap-3">

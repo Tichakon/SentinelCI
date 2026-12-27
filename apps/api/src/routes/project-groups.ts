@@ -1,8 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { and, asc, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { projectGroups, projects, type Database } from '@scanner/db';
-import { authenticate } from './auth.js';
+import { projectGroups, projectMembers, projects, type Database } from '@scanner/db';
+import { authenticate, isAdmin } from './auth.js';
 
 const idParamSchema = z.object({
   id: z.string().uuid(),
@@ -38,6 +38,7 @@ export async function registerProjectGroupRoutes(
     '/api/project-groups',
     { preHandler: authenticate },
     async (request, reply) => {
+      // An admin's list also contains projects they are not a member of; those are ungrouped
       const [groups, userProjects] = await Promise.all([
         db
           .select()
@@ -45,9 +46,16 @@ export async function registerProjectGroupRoutes(
           .where(eq(projectGroups.createdBy, request.user.id))
           .orderBy(asc(projectGroups.name)),
         db
-          .select({ id: projects.id, groupId: projects.groupId })
+          .select({ id: projects.id, groupId: projectMembers.groupId })
           .from(projects)
-          .where(eq(projects.createdBy, request.user.id)),
+          .leftJoin(
+            projectMembers,
+            and(
+              eq(projectMembers.projectId, projects.id),
+              eq(projectMembers.userId, request.user.id),
+            ),
+          )
+          .where(isAdmin(request.user) ? undefined : eq(projectMembers.userId, request.user.id)),
       ]);
 
       const countByGroupId = new Map<string, number>();

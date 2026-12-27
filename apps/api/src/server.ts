@@ -1,7 +1,7 @@
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import jwt from '@fastify/jwt';
-import { allowsInsecureDefaults, createDb } from '@scanner/db';
+import { allowsInsecureDefaults, createDb, keepBackfillingProjectOwners } from '@scanner/db';
 import { loadConfig } from './config.js';
 import { createQueueService } from './services/queue.js';
 import {
@@ -21,6 +21,7 @@ import { registerEngagementReportRoutes } from './routes/engagement-report.js';
 import { registerSettingsRoutes, syncEgressAllowlistFromDb } from './routes/settings.js';
 import { seedDefaultSystemData } from './services/bootstrap-defaults.js';
 import { registerProjectRoutes } from './routes/projects.js';
+import { registerProjectMemberRoutes } from './routes/project-members.js';
 import { registerProjectGroupRoutes } from './routes/project-groups.js';
 import { registerGitRoutes } from './routes/git.js';
 
@@ -69,10 +70,12 @@ export async function buildServer() {
   await registerScanArtifactRoutes(app, db);
   await registerEngagementReportRoutes(app, db, config.masterEncryptionKey);
   await registerProjectRoutes(app, db);
+  await registerProjectMemberRoutes(app, db);
   await registerProjectGroupRoutes(app, db);
   await registerGitRoutes(app, db, config.masterEncryptionKey);
   await registerSettingsRoutes(app, db, config.egressAllowlistFile);
   await seedDefaultSystemData(db, app.log);
+  await keepBackfillingProjectOwners(db, (message) => app.log.info(message));
   await syncEgressAllowlistFromDb(db, config.egressAllowlistFile, app.log);
 
   app.addHook('onClose', async () => {

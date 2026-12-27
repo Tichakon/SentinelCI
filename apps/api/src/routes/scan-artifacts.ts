@@ -5,7 +5,8 @@ import type { FastifyInstance } from 'fastify';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { scans, type Database } from '@scanner/db';
-import { authenticate, canAccessOwnedResource } from './auth.js';
+import { getScanRole } from '../services/project-access.js';
+import { authenticate } from './auth.js';
 import {
   buildArtifactResponseHeaders,
   isPreviewableArtifact,
@@ -52,6 +53,7 @@ export async function registerScanArtifactRoutes(
         .select({
           id: scans.id,
           createdBy: scans.createdBy,
+          projectId: scans.projectId,
           status: scans.status,
           finishedAt: scans.finishedAt,
           createdAt: scans.createdAt,
@@ -59,7 +61,7 @@ export async function registerScanArtifactRoutes(
         .from(scans)
         .where(eq(scans.id, params.data.id))
         .limit(1);
-      if (!scan || !canAccessOwnedResource(scan.createdBy, request.user)) {
+      if (!scan || !(await getScanRole(db, scan, request.user))) {
         return reply.code(404).send({ error: 'Scan not found' });
       }
 
@@ -112,11 +114,11 @@ export async function registerScanArtifactRoutes(
       }
 
       const [scan] = await db
-        .select({ id: scans.id, createdBy: scans.createdBy })
+        .select({ id: scans.id, createdBy: scans.createdBy, projectId: scans.projectId })
         .from(scans)
         .where(eq(scans.id, params.data.id))
         .limit(1);
-      if (!scan || !canAccessOwnedResource(scan.createdBy, request.user)) {
+      if (!scan || !(await getScanRole(db, scan, request.user))) {
         return reply.code(404).send({ error: 'Scan not found' });
       }
 

@@ -1,7 +1,8 @@
 import type { FastifyInstance } from 'fastify';
-import { asc, count, eq } from 'drizzle-orm';
+import { asc, count, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { projects, users, type Database } from '@scanner/db';
+import { projectMembers, users, type Database } from '@scanner/db';
+import { dropUnusableBindings } from '../services/project-access.js';
 import {
   createUser,
   hashPassword,
@@ -25,18 +26,30 @@ export async function registerUserRoutes(app: FastifyInstance, db: Database): Pr
         .from(users)
         .orderBy(asc(users.createdAt)),
       db
-        .select({ createdBy: projects.createdBy, total: count() })
-        .from(projects)
-        .groupBy(projects.createdBy),
+        .select({
+          userId: projectMembers.userId,
+          total: count(),
+          sole: sql<number>`count(*) filter (where not exists (
+            select 1 from project_members other
+            where other.project_id = project_members.project_id
+              and other.role = 'owner'
+              and other.user_id <> project_members.user_id
+          ))`,
+        })
+        .from(projectMembers)
+        .where(eq(projectMembers.role, 'owner'))
+        .groupBy(projectMembers.userId),
     ]);
-    const countByUser = new Map(projectCounts.map((p) => [p.createdBy, Number(p.total)]));
+    const countByUser = new Map(projectCounts.map((p) => [p.userId, p]));
     return reply.send({
       users: rows.map((u) => ({
         id: u.id,
         email: u.email,
         role: u.role,
         createdAt: u.createdAt,
-        projectCount: countByUser.get(u.id) ?? 0,
+        projectCount: Number(countByUser.get(u.id)?.total ?? 0),
+        // Would be left without an owner if this account were deleted
+        soleOwnerCount: Number(countByUser.get(u.id)?.sole ?? 0),
       })),
     });
   });
@@ -57,7 +70,8 @@ export async function registerUserRoutes(app: FastifyInstance, db: Database): Pr
     return reply.code(201).send({ user: created });
   });
 
-  // Deleting a user cascades to their projects and groups. Scans and credentials stay with
+  // Deleting a user removes their memberships and groups. Projects stay for the other members (an
+  // admin can appoint an owner if none is left). Scans and credentials stay with
   // created_by = NULL: only admins can see them and the worker injects them into no scan.
   app.delete('/api/users/:id', { preHandler: requireAdmin }, async (request, reply) => {
     const params = idParamSchema.safeParse(request.params);
@@ -86,6 +100,13 @@ export async function registerUserRoutes(app: FastifyInstance, db: Database): Pr
         if (Number(total) <= 1) {
           return 'last-admin' as const;
         }
+      }
+      const memberships = await tx
+        .delete(projectMembers)
+        .where(eq(projectMembers.userId, target.id))
+        .returning({ projectId: projectMembers.projectId });
+      for (const { projectId } of memberships) {
+        await dropUnusableBindings(tx, [target.id], { projectId });
       }
       await tx.delete(users).where(eq(users.id, target.id));
       return 'deleted' as const;
