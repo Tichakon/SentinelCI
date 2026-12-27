@@ -22,6 +22,7 @@
 ## เสร็จแล้ว (Done)
 | ข้อ | หัวข้อ | หมายเหตุ |
 |---|---|---|
+| [041](./done/041-member-yaml-override.md) | สมาชิกใช้ YAML Override สแกนไม่ได้ | เก็บ YAML ไว้ที่ `scans.yaml_override` แทนการสร้าง template ส่วนกลาง |
 | [040](./done/040-remaining-dependency-advisories.md) | **P3 Security:** อัปแพ็กเกจที่เหลือ (zod, bullmq) | `zod` 4, `bullmq` 6 และ `overrides` ของ `esbuild`; `npm audit` เหลือ 0 |
 | [036](./done/036-bind-scanner-secrets-to-projects.md) | ผูก `scanner_secret` กับโปรเจกต์ + แชร์ให้ member รายคน | ตาราง `project_scanner_secrets`, `credential_shares`; `apps/api/src/routes/scanner-secrets.ts`, การ์ดในหน้าโปรเจกต์, สคริปต์ `bind-existing-secrets.ts` |
 | [013](./done/013-scanner-secret-key-collision-and-scoping.md) | `scanner_secret` ที่ key ซ้ำทับกันแบบสุ่ม | ทำรวมกับ 036: ปฏิเสธตอนเลือก key ซ้ำ, worker เรียงลำดับแน่นอนและเตือนที่ต้น log ของแต่ละ job |

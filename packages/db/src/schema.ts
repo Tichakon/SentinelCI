@@ -177,6 +177,8 @@ export const scans = pgTable('scans', {
   commitSha: text('commit_sha'),
   templateId: uuid('template_id').references(() => templates.id, { onDelete: 'set null' }),
   credentialId: uuid('credential_id').references(() => credentials.id, { onDelete: 'set null' }),
+  // Pipeline YAML given for this scan only; takes precedence over the template and the repository
+  yamlOverride: text('yaml_override'),
   mergedYaml: text('merged_yaml'),
   status: text('status').notNull().default('queued'),
   summaryCountsJson: jsonb('summary_counts_json').$type<ScanSummaryCounts>(),
