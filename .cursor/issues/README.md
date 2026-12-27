@@ -8,7 +8,10 @@
 ## คิวเปิด (Open)
 | ข้อ | หัวข้อ | ขนาด | สถานะ |
 |---|---|---|---|
-| — | *(ว่าง)* | — | — |
+| [042](./042-max-concurrent-setting-has-no-effect.md) | ช่อง Max Concurrent ใน `/settings` ไม่มีผลจริง | S | พร้อมทำ |
+| [043](./043-ci-for-sentinelci-repo.md) | CI สำหรับ repo ของ SentinelCI เอง | S | พร้อมทำ |
+| [044](./044-compare-with-previous-scan.md) | เทียบผลกับสแกนครั้งก่อน | M | พร้อมทำ (เลือก mockup ก่อนทำ UI) |
+| [045](./045-shared-team-projects.md) | โปรเจกต์ร่วมของทีม | L | รอตัดสินใจ 4 ข้อในไฟล์ รวมถึงการแก้ schema |
 
 ## จอดไว้ (Parked)
 | ข้อ | หัวข้อ | เหตุผล |
