@@ -1,8 +1,13 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import Editor from '@monaco-editor/react';
+import dynamic from 'next/dynamic';
 import { api, type TemplateValidationResponse } from '@/lib/api';
+
+const Editor = dynamic(() => import('./monaco-local'), {
+  ssr: false,
+  loading: () => <div className="p-4 text-sm text-slate-400">กำลังโหลดตัวแก้ไข...</div>,
+});
 
 export interface YamlEditorProps {
   value: string;

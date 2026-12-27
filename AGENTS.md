@@ -42,7 +42,7 @@
 
 ## Stack เทคโนโลยี
 - **Monorepo:** TypeScript 5 + npm workspaces (`apps/*`, `packages/*`), Node 22 Alpine ใน Docker
-- **Frontend (`apps/web`):** Next.js 15 (App Router) + React 19 + Tailwind CSS + Monaco Editor (`@monaco-editor/react`) + `react-markdown`/`remark-gfm` (หน้า `/guide`)
+- **Frontend (`apps/web`):** Next.js 15 (App Router) + React 19 + Tailwind CSS + Monaco Editor (`@monaco-editor/react` เสิร์ฟจากเว็บเราเองผ่าน `components/monaco-local.ts` ห้ามโหลดจาก CDN; Monaco ฝัง `dompurify` ไว้เอง จึงสลับใน `next.config.ts` แทน `overrides`) + `react-markdown`/`remark-gfm` (หน้า `/guide`)
 - **Backend API (`apps/api`):** Fastify 5 + `@fastify/jwt` + Zod + BullMQ Producer + Redis Pub/Sub (SSE Live Logs)
 - **Worker (`apps/worker`):** BullMQ Worker + Dockerode (คุยผ่าน `tecnativa/docker-socket-proxy`) + Squid Egress Allowlist Proxy + DefectDojo `/api/v2/import-scan/` Client
 - **Database & Cache:** PostgreSQL 16 + Drizzle ORM (`packages/db`), Redis 7

@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `postgres`, `redis` and `docker-proxy` no longer declare host ports.
 - Vulnerable dependencies are upgraded: `@fastify/jwt` 10, `drizzle-orm` 0.45, `next` 15.5.31 and `vitest` 5, with overrides for `postcss`, `dompurify`, `semver` and `uuid` (issue 038).
 - Image and egress allowlists accept at most 1,000 entries of 512 characters each.
+- The YAML editor is served by the `web` app instead of a public CDN, so it also works without internet access, and uses a patched `dompurify`.
 
 ### Added
 - User management for admins, self-service password change, and claiming of ownerless credentials in `/settings`.
