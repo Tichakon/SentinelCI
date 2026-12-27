@@ -73,7 +73,7 @@ JWT ไม่หมดอายุ, rate limit ของ login, ค่า `JWT_S
 - [x] `USER_GUIDE.md` และ `CHANGELOG.md`
 
 **เหลือก่อน push**
-- [ ] ทดสอบสแกน + ส่งผลเข้า DefectDojo และ SonarQube **ตัวจริง** หลัง rebuild ระบบหลัก
+- [x] ทดสอบสแกน + ส่งผลเข้า DefectDojo และ SonarQube **ตัวจริง** หลัง rebuild ระบบหลัก (2026-12-27: สแกนด้วยบัญชี admin ผ่าน 6/6 job, DefectDojo รับครบ 4 รายงาน, SonarQube ประมวลผลสำเร็จ)
 - [ ] `git fetch` แล้วรวม `origin/main` ล่าสุดก่อน merge
 
 **ตอนเอาขึ้นเครื่องจริง**
