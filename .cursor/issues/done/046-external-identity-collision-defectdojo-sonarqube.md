@@ -5,7 +5,7 @@
 ## สถานะ
 เสร็จและ deploy แล้ว (2026-12-28) ใช้คำตอบที่แนะนำทั้ง 5 ข้อ ย้ายค่าครบ 7 โปรเจกต์ สแกนจริงแล้ว: `mimi` เข้า product/key เดิม และ `NodeGoat` ที่ได้ชื่อใหม่ใช้ key `nodegoat-d992440c-master`
 
-ยังเหลือ: template `sonarqube-e2e-guide-example` ในฐานข้อมูลตั้ง `SONAR_PROJECT_PREFIX: my-app` ตายตัว ทุกโปรเจกต์ที่ใช้ template นี้จึงยังใช้ SonarQube key ร่วมกัน (ดูหัวข้อนอกขอบเขต)
+template `sonarqube-e2e-guide-example` ในฐานข้อมูลที่เคยตั้ง `SONAR_PROJECT_PREFIX: my-app` ตายตัว แก้ให้ใช้ `CI_PROJECT_PATH_SLUG` แล้ว
 
 สิ่งที่ต่างจากแนวทางด้านล่าง:
 - รหัสท้ายชื่อเป็นค่าสุ่ม ไม่ใช่ส่วนหนึ่งของ `projects.id` เพราะโปรเจกต์ที่ย้าย repo ต้องได้ชื่อที่ไม่เคยใช้
