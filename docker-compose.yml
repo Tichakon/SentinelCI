@@ -119,6 +119,8 @@ services:
       WORKSPACES_DIR: /app/workspaces
       ALLOW_INSECURE_DEFAULTS: ${ALLOW_INSECURE_DEFAULTS:-false}
       WORKSPACE_VOLUME_NAME: ${WORKSPACE_VOLUME_NAME:-${COMPOSE_PROJECT_NAME:-security}_scanner_workspaces}
+      TRIVY_DB_VOLUME_NAME: ${TRIVY_DB_VOLUME_NAME:-${COMPOSE_PROJECT_NAME:-security}_trivy_db}
+      TRIVY_DB_IMAGE: ${TRIVY_DB_IMAGE:-aquasec/trivy:latest}
       WORKSPACE_ORPHAN_MAX_AGE_HOURS: ${WORKSPACE_ORPHAN_MAX_AGE_HOURS:-6}
       ARTIFACT_RETENTION_DAYS: ${ARTIFACT_RETENTION_DAYS:-0}
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
@@ -127,6 +129,7 @@ services:
     volumes:
       - scanner_artifacts:/app/artifacts
       - scanner_workspaces:/app/workspaces
+      - trivy_db:/app/trivy-db
     networks:
       - scanner_internal
       - scanner_egress
@@ -253,6 +256,9 @@ volumes:
   # The worker mounts this volume into job containers by name, so both must resolve the same way.
   scanner_workspaces:
     name: ${WORKSPACE_VOLUME_NAME:-${COMPOSE_PROJECT_NAME:-security}_scanner_workspaces}
+  # Vulnerability database shared by all scans; Trivy jobs mount it read-only by name.
+  trivy_db:
+    name: ${TRIVY_DB_VOLUME_NAME:-${COMPOSE_PROJECT_NAME:-security}_trivy_db}
   egress_dynamic:
   defectdojo_postgres_data:
   sonarqube_data:

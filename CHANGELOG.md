@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The DefectDojo credential test works for accounts that are not superusers, and tells a rejected token from missing permission (issue 019).
 
 ### Changed
+- Trivy jobs share one vulnerability database, mounted read-only and updated by the worker once a day, instead of downloading about 157 MB per scan. Existing templates work unchanged; the new `trivy_db` volume takes about 2 GB (issue 011).
 - The default pipeline builds the Gitleaks HTML report with `python:3.12-alpine` instead of the Semgrep image. Existing templates are not changed; edit `gitleaks-html` in `/templates` to match (issue 014).
 
 ### Upgrade notes

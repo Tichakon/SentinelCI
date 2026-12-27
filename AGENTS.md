@@ -60,6 +60,7 @@
 - `infra/docker/` — `api.Dockerfile`, `worker.Dockerfile`, `web.Dockerfile`
 - `infra/egress-proxy/squid.conf` — กฎ Egress Allowlist Proxy สำหรับ Job Containers (host ภายในวง Private เปิดผ่าน `EGRESS_INTERNAL_HOSTS` เท่านั้น; เครื่องมือ Java เช่น `sonar-scanner` ไม่อ่าน `HTTPS_PROXY` ต้องส่ง `-Dsonar.scanner.proxyHost/proxyPort`)
 - `docker-compose.yml` — รันทั้งระบบ (มี profile `dev-dojo` สำหรับเปิด DefectDojo ทดสอบบนเครื่องเดียว)
+- ฐานข้อมูลช่องโหว่ Trivy ใช้ร่วมกันผ่าน volume `trivy_db` (`apps/worker/src/trivy-db.ts`) — Job Container ต้อง mount แบบ **อ่านอย่างเดียว** เสมอ เพราะสมาชิกเขียน YAML เองได้ และอาจแก้เพื่อซ่อนช่องโหว่ในสแกนของคนอื่น
 
 ---
 

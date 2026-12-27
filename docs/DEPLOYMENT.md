@@ -94,6 +94,8 @@ cp .env.example .env
 | `ARTIFACT_RETENTION_DAYS` | `0` | จำนวนวันเก็บไฟล์ Artifacts ใต้ `/app/artifacts/<scanId>/` (`0` = ไม่ลบอัตโนมัติ); เมื่อเปิดใช้งาน ระบบจะ **ไม่ลบ** ผลสแกนล่าสุดที่สำเร็จของแต่ละโปรเจกต์ และไม่ลบงานที่กำลังรันอยู่ |
 | `JOB_NETWORK_NAME` | `<ชื่อโปรเจกต์>_scanner_jobs` | ชื่อ Docker network ที่ Job Container ใช้ (แยกออกจาก `scanner_internal` ที่มี `docker-proxy`/DB/Redis) ปกติไม่ต้องตั้ง |
 | `WORKSPACE_VOLUME_NAME` | `<ชื่อโปรเจกต์>_scanner_workspaces` | ชื่อ Docker volume ของ workspace ปกติไม่ต้องตั้ง |
+| `TRIVY_DB_VOLUME_NAME` | `<ชื่อโปรเจกต์>_trivy_db` | ชื่อ Docker volume ของฐานข้อมูลช่องโหว่ Trivy ปกติไม่ต้องตั้ง |
+| `TRIVY_DB_IMAGE` | `aquasec/trivy:latest` | image ที่ worker ใช้อัปเดตฐานข้อมูล Trivy ถ้าล็อกเวอร์ชันใน template ให้ตั้งเป็นเวอร์ชันเดียวกัน |
 | `DD_*`, `DEFECTDOJO_PORT` | ค่าทดสอบ | ใช้เฉพาะ profile `dev-dojo` |
 | `SONARQUBE_PORT` | `9000` | ใช้เฉพาะ profile `dev-sonar` |
 
@@ -211,6 +213,7 @@ docker compose restart api worker
 |---|---|
 | `postgres_data` | ฐานข้อมูลหลัก (ผู้ใช้, โปรเจกต์, ผลสแกน, Credential ที่เข้ารหัส) |
 | `scanner_artifacts` | Artifact และรายงานที่ดึงออกจากงานสแกน |
+| `trivy_db` | ฐานข้อมูลช่องโหว่ Trivy ที่ทุกสแกนใช้ร่วมกัน ราว 2 GB (ราว 4 GB ช่วง 2–3 ชั่วโมงหลังอัปเดต) ลบได้ ไม่ต้องสำรอง ระบบจะโหลดใหม่เอง |
 | `egress_dynamic` | ไฟล์ Allowlist โดเมนของ Egress Proxy (สร้างใหม่ได้จากข้อมูลในระบบ) |
 
 สำรองฐานข้อมูลด้วย `pg_dump` อย่างสม่ำเสมอ และเก็บ `VAULT_MASTER_KEY` แยกไว้ต่างหาก เพราะถ้าสูญหายจะถอดรหัส Credential ที่บันทึกไว้ไม่ได้
