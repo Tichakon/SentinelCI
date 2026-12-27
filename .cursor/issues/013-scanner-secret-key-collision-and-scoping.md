@@ -1,6 +1,6 @@
 # 013 — `scanner_secret` ที่ key ซ้ำกันทับกันแบบสุ่ม และถูกฉีดให้ทุกสแกนทุกโปรเจกต์
 
-> **อัปเดต 2026-12-27:** การจำกัดขอบเขต secret (ข้อ 3–4 และแนวทาง "เต็มรูปแบบ") ย้ายไปทำใน [035](./035-close-open-registration-and-scope-scanner-secrets.md) (P0) — issue นี้เหลือเฉพาะ key ซ้ำและลำดับไม่แน่นอน (ข้อ 1–2)
+> **อัปเดต 2026-12-27:** การจำกัดขอบเขต secret (ข้อ 3–4 และแนวทาง "เต็มรูปแบบ") ย้ายไปทำใน [035](./done/035-close-open-registration-and-scope-scanner-secrets.md) (P0) — issue นี้เหลือเฉพาะ key ซ้ำและลำดับไม่แน่นอน (ข้อ 1–2)
 
 ## ที่มา / ปัญหา
 `loadResolvedSecrets()` ใน [apps/worker/src/index.ts:135-207](../../apps/worker/src/index.ts#L135-L207) ดึง credential ประเภท `scanner_secret` **ทุกอัน** มาฉีดเป็น env เข้า Job Container ของทุกสแกน

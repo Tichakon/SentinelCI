@@ -1,17 +1,19 @@
 # 035 — P0 Security: ปิดการสมัครอิสระ + จำกัด `scanner_secret` ไม่ให้รั่วข้ามผู้ใช้
 
+> **ปิดแล้ว 2026-12-27 (เฉพาะ Phase A)** — Phase B แยกไปที่ [036](../036-bind-scanner-secrets-to-projects.md)
+
 ## ที่มา / ปัญหา
 พบจากการรีวิวโค้ดทั้งโปรเจกต์ (2026-12-27) — **สรุปจากการอ่านโค้ด ยังไม่ได้ทดลองโจมตีจริง** สามจุดนี้ต่อกันเป็นช่องโหว่:
 
-1. **ใครก็สมัครได้:** `POST /api/auth/register` ใน [auth.ts](../../apps/api/src/routes/auth.ts) ไม่มีเงื่อนไข ผู้ใช้ใหม่ได้ role `member` และสั่งสแกนได้ทันที
-2. **secret ของทุกคนเข้าทุก job:** `loadResolvedSecrets()` ใน [index.ts](../../apps/worker/src/index.ts) ดึง credential ทุกแถวโดยไม่กรองเจ้าของ แล้วฉีด `scanner_secret` ทั้งหมดเป็น env
+1. **ใครก็สมัครได้:** `POST /api/auth/register` ใน [auth.ts](../../../apps/api/src/routes/auth.ts) ไม่มีเงื่อนไข ผู้ใช้ใหม่ได้ role `member` และสั่งสแกนได้ทันที
+2. **secret ของทุกคนเข้าทุก job:** `loadResolvedSecrets()` ใน [index.ts](../../../apps/worker/src/index.ts) ดึง credential ทุกแถวโดยไม่กรองเจ้าของ แล้วฉีด `scanner_secret` ทั้งหมดเป็น env
 3. **ผู้ใช้เขียนคำสั่งใน job เองได้:** ถ้าไม่เลือก template ระบบใช้ `.gitlab-ci.yml` จาก repo ของผู้ใช้
 
 `maskSecrets()` ปิดเฉพาะค่าตรงตัวและแบบ URL-encoded ค่าที่แปลงรูปแล้ว (เช่น base64) จะหลุดใน log และไฟล์ artifact ไม่ผ่านการปิดบัง
 ดังนั้น **การปิดบังไม่ใช่ขอบเขตความปลอดภัย** ต้องแก้ที่การไม่ฉีด secret ตั้งแต่แรก
 
 ## ความสัมพันธ์กับ issue 013
-- issue นี้ทำ **การจำกัดขอบเขต secret** (ข้อ 3–4 ของ [013](./013-scanner-secret-key-collision-and-scoping.md)) และยกระดับเป็น P0
+- issue นี้ทำ **การจำกัดขอบเขต secret** (ข้อ 3–4 ของ [013](../013-scanner-secret-key-collision-and-scoping.md)) และยกระดับเป็น P0
 - 013 คงเหลือเรื่อง key ซ้ำทับกันและลำดับไม่แน่นอน (ข้อ 1–2)
 
 ## ขอบเขต
@@ -54,10 +56,8 @@ member ใส่ `SONAR_TOKEN` ของตัวเอง, admin ตั้ง�
 ## นอกขอบเขต
 JWT ไม่หมดอายุ, rate limit ของ login, ค่า `JWT_SECRET`/`VAULT_MASTER_KEY` เริ่มต้น และการปิดบังค่าที่คร่อม chunk — แยกเป็น issue อื่น
 
-## สถานะ Phase A และรายการเอาขึ้น (อ่านก่อน push)
-**Branch ในเครื่อง:** `fix/035-registration-and-secret-scope` — ห้าม push issue นี้แยกจากโค้ด เพราะ repo เป็นสาธารณะ
-
-ดูว่ามี commit ใดรอเอาขึ้น: `git log --oneline origin/main..fix/035-registration-and-secret-scope`
+## สถานะ Phase A และรายการเอาขึ้น
+รวมเข้า `main` จาก branch `fix/035-registration-and-secret-scope`
 
 **เสร็จแล้ว (ฝั่ง API/worker)**
 - [x] worker ฉีด `scanner_secret` เฉพาะของเจ้าของสแกน (`apps/worker/src/scan-secrets.ts`)
@@ -74,7 +74,7 @@ JWT ไม่หมดอายุ, rate limit ของ login, ค่า `JWT_S
 
 **เหลือก่อน push**
 - [x] ทดสอบสแกน + ส่งผลเข้า DefectDojo และ SonarQube **ตัวจริง** หลัง rebuild ระบบหลัก (2026-12-27: สแกนด้วยบัญชี admin ผ่าน 6/6 job, DefectDojo รับครบ 4 รายงาน, SonarQube ประมวลผลสำเร็จ)
-- [ ] `git fetch` แล้วรวม `origin/main` ล่าสุดก่อน merge
+- [x] `git fetch` แล้วรวม `origin/main` ล่าสุดก่อน merge
 
 **ตอนเอาขึ้นเครื่องจริง**
 1. ตรวจรายชื่อบัญชีและสำรองฐานข้อมูล (ไม่มีการแก้ schema)
@@ -84,9 +84,9 @@ JWT ไม่หมดอายุ, rate limit ของ login, ค่า `JWT_S
 5. แจ้ง member ที่ใช้ SonarQube ให้เพิ่ม token เอง และ rotate token เดิมถ้ามีบัญชีที่ไม่รู้จัก
 
 ## เกณฑ์เสร็จ (Phase A)
-- [ ] ค่าเริ่มต้น: ฐานข้อมูลว่างสมัครคนแรกได้เป็น `admin`; คนถัดไปได้ `403`; คำขอพร้อมกันได้ admin คนเดียว
-- [ ] `ALLOW_REGISTRATION=true` สมัครได้ role `member`; admin สร้าง member ได้ แต่ member เรียก endpoint เดียวกันได้ `403`
-- [ ] เทสต์: สแกนของผู้ใช้ B ไม่มี env จาก `scanner_secret` ของผู้ใช้ A, เจ้าของยังได้ secret ของตัวเอง, กรณี `null` ไม่ฉีด, token ของ DefectDojo ไม่เข้า job
-- [ ] สแกนจริงด้วยสองบัญชี ใช้ secret ปลอม ยืนยันว่าบัญชี B ไม่เห็นชื่อ env ของ A และการส่งผลเข้า DefectDojo ยังทำงาน
-- [ ] อัปเดต `USER_GUIDE.md`, `docs/DEPLOYMENT.md`, `.env.example` และ `docker-compose.yml`
-- [ ] `npm test` + `npm run typecheck` ผ่าน, rebuild `api`/`worker`/`web`, ตรวจ browser ทั้ง desktop และ ~375px
+- [x] ค่าเริ่มต้น: ฐานข้อมูลว่างสมัครคนแรกได้เป็น `admin`; คนถัดไปได้ `403`; คำขอพร้อมกันได้ admin คนเดียว
+- [x] `ALLOW_REGISTRATION=true` สมัครได้ role `member`; admin สร้าง member ได้ แต่ member เรียก endpoint เดียวกันได้ `403`
+- [x] เทสต์: สแกนของผู้ใช้ B ไม่มี env จาก `scanner_secret` ของผู้ใช้ A, เจ้าของยังได้ secret ของตัวเอง, กรณี `null` ไม่ฉีด, token ของ DefectDojo ไม่เข้า job
+- [x] สแกนจริงด้วยสองบัญชี ใช้ secret ปลอม ยืนยันว่าบัญชี B ไม่เห็นชื่อ env ของ A และการส่งผลเข้า DefectDojo ยังทำงาน
+- [x] อัปเดต `USER_GUIDE.md`, `docs/DEPLOYMENT.md`, `.env.example` และ `docker-compose.yml`
+- [x] `npm test` + `npm run typecheck` ผ่าน, rebuild `api`/`worker`/`web`, ตรวจ browser ทั้ง desktop และ ~375px
