@@ -425,7 +425,7 @@ describe('POST /api/credentials/test — SSRF hardening for scanner_secret', () 
       expect(res.json().ok).toBe(false);
       expect(res.json().message).toMatch(/redirect/i);
       expect(mockFetch).toHaveBeenCalledWith(
-        'https://dojo.example.com/api/v2/users/?limit=1',
+        'https://dojo.example.com/api/v2/product_types/?limit=1',
         expect.objectContaining({ redirect: 'manual' }),
       );
     } finally {
@@ -454,6 +454,29 @@ describe('POST /api/credentials/test — SSRF hardening for scanner_secret', () 
       expect(res.statusCode).toBe(200);
       expect(res.json().ok).toBe(false);
       expect(mockFetch).not.toHaveBeenCalled();
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('explains a rejected DefectDojo token without repeating it', async () => {
+    const mockFetch = vi
+      .fn()
+      .mockResolvedValue(new Response('{"detail":"Invalid token."}', { status: 403 }));
+    const { app, tokenA } = await buildApp(makeStore(), {
+      fetchImpl: mockFetch as unknown as typeof fetch,
+    });
+    try {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/credentials/test',
+        headers: { authorization: `Bearer ${tokenA}` },
+        payload: { credentialId: CRED_A_ID, testUrl: 'https://dojo.example.com' },
+      });
+      expect(res.json().ok).toBe(false);
+      expect(res.json().message).toContain('Token ไม่ถูกต้อง');
+      const sent = mockFetch.mock.calls[0]![1].headers.Authorization.replace('Token ', '');
+      expect(res.body).not.toContain(sent);
     } finally {
       await app.close();
     }

@@ -98,7 +98,7 @@ Set `VAULT_MASTER_KEY` and `JWT_SECRET` in `.env` before starting. Run this once
 openssl rand -hex 32
 ```
 
-> **Note:** If you clone into a folder name other than `security`, set `JOB_NETWORK_NAME=<folder>_scanner_jobs` and `WORKSPACE_VOLUME_NAME=<folder>_scanner_workspaces` in `.env`. See [`docs/DEPLOYMENT.md`](./docs/DEPLOYMENT.md) for production secrets (`VAULT_MASTER_KEY`, `JWT_SECRET`, `POSTGRES_PASSWORD`).
+> **Note:** Any folder name works. See [`docs/DEPLOYMENT.md`](./docs/DEPLOYMENT.md) for production secrets (`VAULT_MASTER_KEY`, `JWT_SECRET`, `POSTGRES_PASSWORD`).
 
 ### 2. Build and start services
 

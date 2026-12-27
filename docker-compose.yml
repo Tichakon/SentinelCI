@@ -113,12 +113,12 @@ services:
       REDIS_URL: redis://redis:6379
       DOCKER_PROXY_HOST: http://docker-proxy:2375
       EGRESS_PROXY_URL: http://egress-proxy:3128
-      JOB_NETWORK_NAME: ${JOB_NETWORK_NAME:-security_scanner_jobs}
+      JOB_NETWORK_NAME: ${JOB_NETWORK_NAME:-${COMPOSE_PROJECT_NAME:-security}_scanner_jobs}
       VAULT_MASTER_KEY: ${VAULT_MASTER_KEY:-}
       ARTIFACTS_DIR: /app/artifacts
       WORKSPACES_DIR: /app/workspaces
       ALLOW_INSECURE_DEFAULTS: ${ALLOW_INSECURE_DEFAULTS:-false}
-      WORKSPACE_VOLUME_NAME: ${WORKSPACE_VOLUME_NAME:-security_scanner_workspaces}
+      WORKSPACE_VOLUME_NAME: ${WORKSPACE_VOLUME_NAME:-${COMPOSE_PROJECT_NAME:-security}_scanner_workspaces}
       WORKSPACE_ORPHAN_MAX_AGE_HOURS: ${WORKSPACE_ORPHAN_MAX_AGE_HOURS:-6}
       ARTIFACT_RETENTION_DAYS: ${ARTIFACT_RETENTION_DAYS:-0}
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
@@ -250,7 +250,9 @@ services:
 volumes:
   postgres_data:
   scanner_artifacts:
+  # The worker mounts this volume into job containers by name, so both must resolve the same way.
   scanner_workspaces:
+    name: ${WORKSPACE_VOLUME_NAME:-${COMPOSE_PROJECT_NAME:-security}_scanner_workspaces}
   egress_dynamic:
   defectdojo_postgres_data:
   sonarqube_data:
@@ -260,7 +262,9 @@ volumes:
 networks:
   scanner_internal:
     internal: true
+  # The worker attaches job containers to this network by name (see JOB_NETWORK_NAME above).
   scanner_jobs:
+    name: ${JOB_NETWORK_NAME:-${COMPOSE_PROJECT_NAME:-security}_scanner_jobs}
     internal: true
   scanner_egress:
     driver: bridge

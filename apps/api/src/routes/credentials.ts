@@ -25,6 +25,10 @@ import {
   type Database,
 } from '@scanner/db';
 import { authenticate, canAccessOwnedResource, isAdmin, requireAdmin } from './auth.js';
+import {
+  DEFECTDOJO_CHECK_PATH,
+  describeDefectDojoCheck,
+} from '../services/defectdojo-check.js';
 import { validateGitUrl } from '../services/git-sync.js';
 import {
   assertNoRedirectResponse,
@@ -528,22 +532,14 @@ export async function registerCredentialRoutes(
         const apiToken = kv.apiToken || kv.DEFECTDOJO_API_TOKEN || kv.token;
         if (apiToken) {
           try {
-            const res = await fetchFn(`${safeBaseUrl}/api/v2/users/?limit=1`, {
+            const res = await fetchFn(`${safeBaseUrl}${DEFECTDOJO_CHECK_PATH}`, {
               headers: { Authorization: `Token ${apiToken}` },
               redirect: 'manual',
               signal: AbortSignal.timeout(8_000),
             });
             assertNoRedirectResponse(res);
-            if (res.ok) {
-              return reply.send({
-                ok: true,
-                message: 'เชื่อมต่อ API สำเร็จ (HTTP 200)',
-              });
-            }
-            return reply.send({
-              ok: false,
-              message: `API ตอบกลับสถานะ HTTP ${res.status}`,
-            });
+            const body = res.ok ? '' : await res.text();
+            return reply.send(describeDefectDojoCheck(res.status, body));
           } catch (err) {
             const safeMsg = maskSecrets(
               err instanceof Error ? err.message : String(err),

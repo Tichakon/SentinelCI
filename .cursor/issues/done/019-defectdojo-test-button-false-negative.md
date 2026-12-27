@@ -20,3 +20,10 @@
 - token ผิดได้ข้อความ 401 ที่ชัด; ไม่มี secret ถูกพิมพ์ใน log/ข้อความ error
 - `npm test` + `npm run typecheck` 0 errors, rebuild api, ตรวจ HTTP/ปุ่มจริง
 - อัปเดต `apps/web/content/USER_GUIDE.md` ถ้ามีกล่าวถึงปุ่มทดสอบ
+
+## สิ่งที่ทำ (ปิด 2026-12-27)
+- ปุ่มทดสอบใช้ `/api/v2/product_types/?limit=1` และแปลผลใน `apps/api/src/services/defectdojo-check.ts`
+- DefectDojo ตอบ 403 (ไม่ใช่ 401) เมื่อ token ผิด จึงแยกจากข้อความตอบกลับด้วย โดยไม่แสดงข้อความนั้นให้ผู้ใช้
+- SonarQube และ secret อื่นตรวจแค่รูปแบบ จึงไม่มีปัญหาสิทธิ์แบบเดียวกัน
+- ทดสอบกับ DefectDojo ชุดทดลอง: บัญชีสิทธิ์ต่ำผ่าน, token ผิดและบัญชีที่ปิดแล้วแจ้งว่า token ไม่ถูกต้อง
+- ยังไม่ได้ลองกับ DefectDojo 2.33.7 ของทีม
