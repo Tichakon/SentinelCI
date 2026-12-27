@@ -30,6 +30,7 @@ import {
   type DojoImportItem,
 } from './artifacts.js';
 import { analyzeWorkspaceEol } from './eol-scan.js';
+import { analyzeWorkspaceReadiness } from './readiness-scan.js';
 import { safeGitClone } from './clone.js';
 import { loadConfig, type WorkerConfig } from './config.js';
 import {
@@ -398,6 +399,25 @@ async function handleRunScan(
       console.warn(
         `[worker] scan=${scanId} EOL/EOS analysis skipped:`,
         eolErr instanceof Error ? eolErr.message : String(eolErr),
+      );
+    }
+
+    try {
+      const readiness = await analyzeWorkspaceReadiness(workspaceDir);
+      await db
+        .update(scans)
+        .set({ readinessReportJson: readiness })
+        .where(eq(scans.id, scanId));
+      await publishEvent(redisPub, scanId, {
+        type: 'log',
+        jobName: 'clone',
+        stream: 'stdout',
+        chunk: `Project readiness check completed: ${readiness.counts.important} important, ${readiness.counts.recommended} recommended, ${readiness.counts.pass} passed.\n`,
+      });
+    } catch (readinessErr) {
+      console.warn(
+        `[worker] scan=${scanId} project readiness check skipped:`,
+        readinessErr instanceof Error ? readinessErr.message : String(readinessErr),
       );
     }
 

@@ -1,5 +1,17 @@
 # 010 — ตรวจมาตรฐานโครงสร้างโปรเจกต์ (Project Readiness Check) ทั้งใน Pipeline และใน SentinelCI
 
+## สถานะรอบแรก (2026-12-27): ทำเสร็จแล้ว
+เปลี่ยนลำดับจากแผนเดิม: ทำการ์ดในหน้าผลสแกนก่อน (Phase B แบบย่อ) เพราะใช้ได้กับทุกโปรเจกต์โดยไม่ต้องแก้ template
+
+- ตรวจ 5 ข้อ: lockfile ของ Node.js, การล็อกเวอร์ชัน Python, ไฟล์ `.env` ใน repo, `.gitignore`, `.dockerignore`
+- ไม่ทำข้อที่เครื่องมือเดิมเตือนอยู่แล้ว (`:latest`, รันเป็น root, private key)
+- กฎอยู่ใน `packages/report-summary/src/readiness.ts`, อ่านไฟล์ใน `apps/worker/src/readiness-scan.ts`, การ์ด `apps/web/src/components/ReadinessCard.tsx`
+- เก็บผลที่คอลัมน์ `scans.readiness_report_json` แจ้งเตือนอย่างเดียว ไม่ทำให้สแกนล้ม ถือว่าทุกโปรเจกต์เป็น app
+
+**เหลือไว้รอบสอง (ทำเมื่อมีคนต้องการ):** เปิด/ปิดรายข้อในหน้า `/settings`, เลือกประเภท app/library, ทำให้สแกนล้มเมื่อไม่ผ่าน, job ใน pipeline ที่ส่งผลเป็น SARIF เข้า DefectDojo
+
+---
+
 ## ที่มา / เป้าหมาย
 ผู้ใช้ต้องการให้ SentinelCI ตรวจได้ว่าโปรเจกต์ "ขาดอะไร" ก่อนหรือควบคู่กับการสแกนความปลอดภัย เช่น
 - Node.js ไม่มี `package-lock.json` → ตัวสแกน SCA (Trivy) จะตรวจ transitive dependency ไม่ครบ

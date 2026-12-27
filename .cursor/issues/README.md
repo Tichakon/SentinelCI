@@ -8,7 +8,7 @@
 ## คิวเปิด (Open)
 | ข้อ | หัวข้อ | ขนาด | สถานะ |
 |---|---|---|---|
-| [010](./010-project-standards-readiness-check.md) | ตรวจมาตรฐานโครงสร้างโปรเจกต์ (Project Readiness) — Phase A: job มาตรฐานใน Pipeline ส่งผลเป็น SARIF / Phase B: การ์ด Project Readiness ใน SentinelCI | L (แบ่ง 2 sessions) | เปิด — รอตอบคำถามเปิดก่อนเริ่ม Phase B |
+| [010](./010-project-standards-readiness-check.md) | ตรวจมาตรฐานโครงสร้างโปรเจกต์ (Project Readiness) — Phase A: job มาตรฐานใน Pipeline ส่งผลเป็น SARIF / Phase B: การ์ด Project Readiness ใน SentinelCI | L (แบ่ง 2 sessions) | รอบแรกเสร็จแล้ว (การ์ดในหน้าผลสแกน) — เหลือรอบสองเมื่อมีคนต้องการ |
 
 ## จอดไว้ (Parked)
 | ข้อ | หัวข้อ | เหตุผล |
