@@ -8,6 +8,7 @@
 ## คิวเปิด (Open)
 | ข้อ | หัวข้อ | ขนาด | สถานะ |
 |---|---|---|---|
+| [035](./035-close-open-registration-and-scope-scanner-secrets.md) | **P0 Security:** ปิดการสมัครอิสระ + จำกัด `scanner_secret` ไม่ให้ฉีดข้ามผู้ใช้ — Phase A: `ALLOW_REGISTRATION` + กรองตามเจ้าของ / Phase B: ผูก secret กับโปรเจกต์ | L (แบ่ง 2 sessions) | เปิด — **ทำก่อนข้ออื่น**; รอตอบคำถามเปิด, Phase B ต้องอนุมัติ schema |
 | [010](./010-project-standards-readiness-check.md) | ตรวจมาตรฐานโครงสร้างโปรเจกต์ (Project Readiness) — Phase A: job มาตรฐานใน Pipeline ส่งผลเป็น SARIF / Phase B: การ์ด Project Readiness ใน SentinelCI | L (แบ่ง 2 sessions) | เปิด — รอตอบคำถามเปิดก่อนเริ่ม Phase B |
 | [011](./011-trivy-db-cache-across-scans.md) | Trivy โหลด Vulnerability DB ใหม่ทุกสแกน — ทำ cache ข้ามสแกน (เลือก volume แชร์ / DB `:ro` อัปเดตตามรอบ / mirror ภายใน) | M | เปิด — รอผู้ใช้เลือกทางเลือก + อนุมัติแตะ Sandbox Policy |
 | [012](./012-compose-fixed-network-volume-names.md) | ชื่อ network/volume ของ Job Container ผูกกับชื่อโฟลเดอร์ ทำให้สแกนล้มเมื่อ clone ลงโฟลเดอร์อื่น — กำหนด `name:` ตายตัวใน compose | S | เปิด |
