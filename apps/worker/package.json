@@ -12,7 +12,7 @@
     "@scanner/db": "*",
     "@scanner/pipeline-core": "*",
     "@scanner/report-summary": "*",
-    "bullmq": "^5.34.0",
+    "bullmq": "^6.9.3",
     "dockerode": "^4.0.2",
     "drizzle-orm": "^0.45.4",
     "ioredis": "^5.4.2"

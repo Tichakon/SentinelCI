@@ -46,20 +46,20 @@ const createCredentialSchema = z.object({
   type: credentialTypeEnum,
   description: z.string().max(500).optional().nullable(),
   expiresAt: optionalDateSchema,
-  payload: z.union([z.string().min(1), z.record(z.unknown())]),
+  payload: z.union([z.string().min(1), z.record(z.string(), z.unknown())]),
 });
 
 const updateCredentialSchema = z.object({
   name: z.string().min(1).max(120).optional(),
   description: z.string().max(500).optional().nullable(),
   expiresAt: optionalDateSchema,
-  payload: z.union([z.string().min(1), z.record(z.unknown())]).optional(),
+  payload: z.union([z.string().min(1), z.record(z.string(), z.unknown())]).optional(),
 });
 
 const testCredentialSchema = z.object({
   credentialId: z.string().uuid().optional(),
   type: credentialTypeEnum.optional(),
-  payload: z.union([z.string().min(1), z.record(z.unknown())]).optional(),
+  payload: z.union([z.string().min(1), z.record(z.string(), z.unknown())]).optional(),
   testUrl: z.string().max(500).optional(),
 });
 
