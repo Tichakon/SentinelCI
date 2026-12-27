@@ -84,7 +84,9 @@ gitleaks-secrets:
 
 gitleaks-html:
   stage: report
-  image: returntocorp/semgrep:latest
+  image:
+    name: python:3.12-alpine
+    entrypoint: [""]
   allow_failure: true
   script:
     - |

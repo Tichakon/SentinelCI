@@ -10,7 +10,6 @@
 |---|---|---|---|
 | [010](./010-project-standards-readiness-check.md) | ตรวจมาตรฐานโครงสร้างโปรเจกต์ (Project Readiness) — Phase A: job มาตรฐานใน Pipeline ส่งผลเป็น SARIF / Phase B: การ์ด Project Readiness ใน SentinelCI | L (แบ่ง 2 sessions) | เปิด — รอตอบคำถามเปิดก่อนเริ่ม Phase B |
 | [011](./011-trivy-db-cache-across-scans.md) | Trivy โหลด Vulnerability DB ใหม่ทุกสแกน — ทำ cache ข้ามสแกน (เลือก volume แชร์ / DB `:ro` อัปเดตตามรอบ / mirror ภายใน) | M | เปิด — รอผู้ใช้เลือกทางเลือก + อนุมัติแตะ Sandbox Policy |
-| [014](./014-pipeline-template-gitleaks-html-lighter-image.md) | job `gitleaks-html` ใช้ image semgrep เพียงเพื่อรัน python → เปลี่ยนเป็น `python:3.12-alpine` | S | เปิด — ต้องหา Starter Template ต้นทางก่อน |
 
 ## จอดไว้ (Parked)
 | ข้อ | หัวข้อ | เหตุผล |
@@ -20,6 +19,7 @@
 ## เสร็จแล้ว (Done)
 | ข้อ | หัวข้อ | หมายเหตุ |
 |---|---|---|
+| [014](./done/014-pipeline-template-gitleaks-html-lighter-image.md) | `gitleaks-html` ใช้ image ใหญ่เกินจำเป็น | เปลี่ยนเป็น `python:3.12-alpine` ใน template เริ่มต้นและ `custom-security.yml` |
 | [012](./done/012-compose-fixed-network-volume-names.md) | สแกนล้มเมื่อ clone ลงโฟลเดอร์ชื่ออื่น | ชื่อ network/volume ตามชื่อโปรเจกต์ Compose อัตโนมัติ |
 | [019](./done/019-defectdojo-test-button-false-negative.md) | ปุ่มทดสอบ DefectDojo แจ้ง 403 กับบัญชีที่ไม่ใช่ admin | ใช้ `/api/v2/product_types/` และแยก token ผิดออกจากไม่มีสิทธิ์ |
 | [041](./done/041-member-yaml-override.md) | สมาชิกใช้ YAML Override สแกนไม่ได้ | เก็บ YAML ไว้ที่ `scans.yaml_override` แทนการสร้าง template ส่วนกลาง |
