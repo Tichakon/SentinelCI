@@ -11,6 +11,7 @@ import {
   type Database,
 } from '@scanner/db';
 import type { GitCloneCredentials } from './clone.js';
+import { maskSecrets } from './runner.js';
 
 export interface ResolvedSecrets {
   gitCreds?: GitCloneCredentials;
@@ -185,4 +186,15 @@ export async function resolveScanSecrets(
   }
 
   return result;
+}
+
+/** Log lines naming the injected secrets and their variables. Never contains a value. */
+export function describeScanSecrets(resolved: ResolvedSecrets): string {
+  const { injected, warnings, secretsToMask } = resolved;
+  const used =
+    injected.length > 0
+      ? injected.map((s) => `${s.name} (${s.keys.join(', ')})`).join('; ')
+      : 'none selected for this project';
+  const lines = [used, ...warnings.map((w) => `WARNING: ${w}`)];
+  return lines.map((l) => `[scanner secrets] ${maskSecrets(l, secretsToMask)}\n`).join('');
 }

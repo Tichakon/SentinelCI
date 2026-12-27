@@ -11,7 +11,7 @@ import {
 import { createTestDb } from '@scanner/db/testing';
 import { eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { resolveScanSecrets } from './scan-secrets.js';
+import { describeScanSecrets, resolveScanSecrets } from './scan-secrets.js';
 
 const KEY = 'ab'.repeat(32);
 let db: Database;
@@ -152,7 +152,18 @@ describe('resolveScanSecrets', () => {
     expect(res.secretsToMask).toEqual(['old-value', 'new-value']);
     expect(res.warnings).toHaveLength(1);
     expect(res.warnings[0]).toMatch(/T.*old sonar.*new sonar/);
-    expect(res.warnings[0]).not.toMatch(/old-value|new-value/);
+    expect(describeScanSecrets(res)).toBe(
+      `[scanner secrets] old sonar (T); new sonar (T)\n[scanner secrets] WARNING: ${res.warnings[0]}\n`,
+    );
+    expect(describeScanSecrets(res)).not.toMatch(/old-value|new-value/);
+  });
+
+  it('says so when the project has no secret, and masks a value used as a name', async () => {
+    const none = await resolve({ scanOwnerId: userA, projectId: projectA });
+    expect(describeScanSecrets(none)).toBe('[scanner secrets] none selected for this project\n');
+    await bind(projectA, await addCredential(userA, { T: 'pasted-token' }, { name: 'pasted-token' }));
+    const res = await resolve({ scanOwnerId: userA, projectId: projectA });
+    expect(describeScanSecrets(res)).toBe('[scanner secrets] [MASKED] (T)\n');
   });
 
   it('skips undecryptable credentials without logging the secret', async () => {

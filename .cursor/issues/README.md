@@ -23,7 +23,7 @@
 | ข้อ | หัวข้อ | หมายเหตุ |
 |---|---|---|
 | [036](./done/036-bind-scanner-secrets-to-projects.md) | ผูก `scanner_secret` กับโปรเจกต์ + แชร์ให้ member รายคน | ตาราง `project_scanner_secrets`, `credential_shares`; `apps/api/src/routes/scanner-secrets.ts`, การ์ดในหน้าโปรเจกต์, สคริปต์ `bind-existing-secrets.ts` |
-| [013](./done/013-scanner-secret-key-collision-and-scoping.md) | `scanner_secret` ที่ key ซ้ำทับกันแบบสุ่ม | ทำรวมกับ 036: ปฏิเสธตอนเลือก key ซ้ำ, worker เรียงลำดับแน่นอนและเตือนใน Live Log |
+| [013](./done/013-scanner-secret-key-collision-and-scoping.md) | `scanner_secret` ที่ key ซ้ำทับกันแบบสุ่ม | ทำรวมกับ 036: ปฏิเสธตอนเลือก key ซ้ำ, worker เรียงลำดับแน่นอนและเตือนที่ต้น log ของแต่ละ job |
 | [039](./done/039-self-hosted-monaco.md) | **P3 Security:** เสิร์ฟตัวแก้ไข YAML จากระบบเราเองแทน CDN | `monaco-local.ts` build รวมกับเว็บ และสลับ `dompurify` ที่ฝังใน Monaco ผ่าน `next.config.ts` |
 | [038](./done/038-dependency-upgrades.md) | **P2 Security:** อัปแพ็กเกจที่มีช่องโหว่ | `@fastify/jwt` 10, `drizzle-orm` 0.45, `next` 15.5.31, `vitest` 5 และ `overrides` ใน `package.json`; ทดสอบสแกนกับ DefectDojo/SonarQube จริงแล้ว |
 | [037](./done/037-auth-hardening.md) | **P1 Security:** จำกัดการลองรหัสผ่าน, session 7 วัน และไม่เริ่มระบบด้วยค่าลับเริ่มต้น | `attempt-limiter.ts` (Redis + สำรองในหน่วยความจำ), `TRUST_PROXY`, สคริปต์ `rotate-vault-key.ts`; ทดสอบสแกนกับ DefectDojo/SonarQube จริงแล้ว |
