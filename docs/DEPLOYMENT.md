@@ -83,6 +83,7 @@ cp .env.example .env
 | `DEFECTDOJO_PUBLIC_URL` | `http://localhost:8081` | URL ที่ผู้ใช้เปิดดู DefectDojo ได้ ใช้สร้างลิงก์ในหน้าเว็บ |
 | `SONARQUBE_PUBLIC_URL` | `http://localhost:9000` | URL ที่ผู้ใช้เปิดดู SonarQube ได้ |
 | `EGRESS_INTERNAL_HOSTS` | ว่าง | ชื่อ host ภายในองค์กร (IP วง Private) ที่งานสแกนเข้าถึงได้บนพอร์ต `80`/`443` คั่นด้วยจุลภาค รับเฉพาะชื่อเต็ม (ไม่รับ IP และ wildcard) เช่น SonarQube หรือ Registry ภายใน **งานสแกนทุกงานเข้าถึง host เหล่านี้ได้** ใส่เท่าที่จำเป็น (DefectDojo ไม่ต้องใส่) แก้แล้วให้รัน `docker compose up -d egress-proxy` ถ้า IP ของ host อยู่ในช่วงเดียวกับ Docker network (เช่น `172.18.0.0/16`) ต้องตั้ง `default-address-pools` ใน `daemon.json` |
+| `ALLOW_REGISTRATION` | `false` | เปิดให้สมัครสมาชิกเองหรือไม่ บัญชีแรกของระบบสมัครได้เสมอและเป็น `admin` จึงควรสมัครทันทีหลังติดตั้ง จากนั้นให้ admin สร้างบัญชีอื่น |
 | `WORKER_CONCURRENCY` | `2` | จำนวนงานสแกนที่รันพร้อมกันต่อ worker ปรับตาม CPU/RAM |
 | `WORKSPACE_ORPHAN_MAX_AGE_HOURS` | `6` | อายุขั้นต่ำ (ชั่วโมง) ของโฟลเดอร์ `scanner-ws-*` ที่ค้างก่อนถูก worker กวาดทิ้งในรอบรายชั่วโมง (ตอน worker เริ่มระบบจะกวาดทันทีเฉพาะสแกนที่ไม่ได้อยู่สถานะ `running`/`queued`) |
 | `ARTIFACT_RETENTION_DAYS` | `0` | จำนวนวันเก็บไฟล์ Artifacts ใต้ `/app/artifacts/<scanId>/` (`0` = ไม่ลบอัตโนมัติ); เมื่อเปิดใช้งาน ระบบจะ **ไม่ลบ** ผลสแกนล่าสุดที่สำเร็จของแต่ละโปรเจกต์ และไม่ลบงานที่กำลังรันอยู่ |
@@ -252,6 +253,7 @@ docker compose logs --tail=200 api worker egress-proxy
 ## 12. รายการตรวจก่อนเปิดใช้งานจริง
 
 - [ ] เปลี่ยน `VAULT_MASTER_KEY`, `JWT_SECRET`, `POSTGRES_PASSWORD` แล้ว และเก็บสำรองไว้ในที่ปลอดภัย
+- [ ] สมัครบัญชี `admin` แรกแล้ว และ `ALLOW_REGISTRATION` เป็น `false`
 - [ ] ตั้ง `NEXT_PUBLIC_API_URL` เป็น URL จริง และ build `web` ใหม่แล้ว
 - [ ] ตั้ง `JOB_NETWORK_NAME` และ `WORKSPACE_VOLUME_NAME` ให้ตรงกับชื่อโปรเจกต์
 - [ ] ตั้งค่า `DEFECTDOJO_URL`, `DEFECTDOJO_API_TOKEN`, `SONARQUBE_PUBLIC_URL` ตามระบบจริง

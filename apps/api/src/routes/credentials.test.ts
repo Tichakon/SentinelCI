@@ -481,3 +481,27 @@ describe('POST /api/credentials/test — SSRF hardening for scanner_secret', () 
     }
   });
 });
+
+describe('claiming ownerless credentials', () => {
+  it('lets only an admin take ownership, and only when there is no owner', async () => {
+    const store = makeStore();
+    const { app, tokenA, tokenAdmin } = await buildApp(store);
+    const claim = (id: string, token: string) =>
+      app.inject({
+        method: 'POST',
+        url: `/api/credentials/${id}/claim`,
+        headers: { authorization: `Bearer ${token}` },
+      });
+    const ownerOf = (id: string) => store.credentials.find((c) => c.id === id)?.createdBy;
+    try {
+      expect((await claim(CRED_ORPHAN_ID, tokenA)).statusCode).toBe(403);
+      expect(ownerOf(CRED_ORPHAN_ID)).toBeNull();
+      expect((await claim(CRED_ORPHAN_ID, tokenAdmin)).statusCode).toBe(200);
+      expect(ownerOf(CRED_ORPHAN_ID)).toBe(ADMIN_ID);
+      expect((await claim(CRED_A_ID, tokenAdmin)).statusCode).toBe(409);
+      expect(ownerOf(CRED_A_ID)).toBe(USER_A);
+    } finally {
+      await app.close();
+    }
+  });
+});

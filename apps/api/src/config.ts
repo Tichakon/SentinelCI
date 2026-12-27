@@ -9,6 +9,7 @@ export interface AppConfig {
   masterEncryptionKey: string;
   corsOrigin: string;
   egressAllowlistFile: string;
+  allowRegistration: boolean;
 }
 
 export function loadConfig(): AppConfig {
@@ -28,5 +29,7 @@ export function loadConfig(): AppConfig {
     masterEncryptionKey: resolveVaultMasterKey(process.env),
     corsOrigin: process.env.CORS_ORIGIN ?? '*',
     egressAllowlistFile: process.env.EGRESS_ALLOWLIST_FILE ?? '',
+    // Closed unless explicitly enabled; the first account can always be created
+    allowRegistration: process.env.ALLOW_REGISTRATION?.trim().toLowerCase() === 'true',
   };
 }

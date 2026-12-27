@@ -4,7 +4,8 @@ import jwt from '@fastify/jwt';
 import { createDb } from '@scanner/db';
 import { loadConfig } from './config.js';
 import { createQueueService } from './services/queue.js';
-import { registerAuthRoutes } from './routes/auth.js';
+import { createSessionVerifier, registerAuthRoutes } from './routes/auth.js';
+import { registerUserRoutes } from './routes/users.js';
 import { registerCredentialRoutes } from './routes/credentials.js';
 import { registerTemplateRoutes } from './routes/templates.js';
 import { registerScanRoutes } from './routes/scans.js';
@@ -25,11 +26,13 @@ export async function buildServer() {
     credentials: true,
   });
 
+  const { db, pool } = createDb(config.databaseUrl);
+
   await app.register(jwt, {
     secret: config.jwtSecret,
+    trusted: createSessionVerifier(db),
   });
 
-  const { db, pool } = createDb(config.databaseUrl);
   const queueService = createQueueService(config.redisUrl);
 
   app.get('/api/health', async () => {
@@ -40,7 +43,8 @@ export async function buildServer() {
     };
   });
 
-  await registerAuthRoutes(app, db);
+  await registerAuthRoutes(app, db, { allowRegistration: config.allowRegistration });
+  await registerUserRoutes(app, db);
   await registerCredentialRoutes(app, db, config.masterEncryptionKey);
   await registerTemplateRoutes(app, db, config.masterEncryptionKey);
   await registerScanRoutes(app, db, queueService);

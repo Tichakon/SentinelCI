@@ -13,8 +13,6 @@ import {
   createDb,
   credentials,
   decryptSecret,
-  parseGitPatPayload,
-  parseGitSshPayload,
   projects,
   scanJobs,
   scans,
@@ -33,7 +31,7 @@ import {
   type DojoImportItem,
 } from './artifacts.js';
 import { analyzeWorkspaceEol } from './eol-scan.js';
-import { safeGitClone, type GitCloneCredentials } from './clone.js';
+import { safeGitClone } from './clone.js';
 import { loadConfig, type WorkerConfig } from './config.js';
 import {
   buildDefectDojoProjectLabel,
@@ -59,6 +57,7 @@ import {
   resetScanJobsForRun,
   SCAN_CANCEL_CHANNEL,
 } from './lifecycle.js';
+import { extractTokenFromPayload, resolveScanSecrets } from './scan-secrets.js';
 import { extractSonarQubeUrlFromLog, toProjectSlug } from './sonarqube.js';
 import {
   createSafeLocalFileResolver,
@@ -76,12 +75,6 @@ const DOJO_MANIFEST_FILENAME = 'dojo-manifest.json';
 interface ScanJobPayload {
   scanId: string;
   action?: 'run' | 'retry-dojo';
-}
-
-interface ResolvedSecrets {
-  gitCreds?: GitCloneCredentials;
-  scannerEnv: Record<string, string>;
-  secretsToMask: string[];
 }
 
 interface DojoManifest {
@@ -118,108 +111,6 @@ async function publishEvent(
 
 function sanitizeFileSegment(input: string): string {
   return input.replace(/[^a-zA-Z0-9._-]+/g, '_').slice(0, 120) || 'job';
-}
-
-function parseCredentialPayload(plaintext: string): unknown {
-  const trimmed = plaintext.trim();
-  if (trimmed.startsWith('{')) {
-    try {
-      return JSON.parse(trimmed) as unknown;
-    } catch {
-      return trimmed;
-    }
-  }
-  return trimmed;
-}
-
-function extractTokenFromPayload(plaintext: string): string | undefined {
-  const parsed = parseCredentialPayload(plaintext);
-  if (typeof parsed === 'string') {
-    return parsed.length > 0 ? parsed : undefined;
-  }
-  if (typeof parsed === 'object' && parsed !== null) {
-    const record = parsed as Record<string, unknown>;
-    for (const key of ['token', 'pat', 'apiToken', 'api_token', 'DEFECTDOJO_API_TOKEN', 'password', 'secret']) {
-      if (typeof record[key] === 'string' && record[key].length > 0) {
-        return record[key];
-      }
-    }
-  }
-  return undefined;
-}
-
-async function loadResolvedSecrets(
-  db: Database,
-  vaultMasterKey: string,
-  scanCredentialId?: string | null,
-): Promise<ResolvedSecrets> {
-  const rows = await db.select().from(credentials);
-  let gitCreds: GitCloneCredentials | undefined;
-  const scannerEnv: Record<string, string> = {};
-  const secretsToMask: string[] = [];
-
-  for (const row of rows) {
-    let plaintext: string;
-    try {
-      plaintext = decryptSecret(row.encryptedPayload, vaultMasterKey);
-    } catch {
-      // Never log the secret value. Name is enough for the admin to re-save the credential.
-      console.warn(
-        `[worker] Credential "${row.name}" (${row.type}) could not be decrypted with VAULT_MASTER_KEY. Re-save (rotate) it in /settings.`,
-      );
-      continue;
-    }
-
-    // Only use the credential explicitly selected for this scan for git clone (no unsafe fallback)
-    if (scanCredentialId && row.id === scanCredentialId) {
-      if (row.type === 'git_pat') {
-        const pat = parseGitPatPayload(plaintext);
-        if (pat?.token) {
-          gitCreds = {
-            type: 'git_pat',
-            username: pat.username,
-            token: pat.token,
-          };
-          secretsToMask.push(pat.token);
-        }
-      } else if (row.type === 'git_ssh') {
-        const ssh = parseGitSshPayload(plaintext);
-        if (ssh?.privateKey) {
-          gitCreds = {
-            type: 'git_ssh',
-            privateKey: ssh.privateKey,
-            passphrase: ssh.passphrase,
-          };
-          secretsToMask.push(ssh.privateKey);
-          if (ssh.passphrase) {
-            secretsToMask.push(ssh.passphrase);
-          }
-        }
-      }
-    }
-
-    if (row.type === 'scanner_secret') {
-      const parsed = parseCredentialPayload(plaintext);
-      if (typeof parsed === 'string' && parsed.length > 0) {
-        const envName = row.name
-          .toUpperCase()
-          .replace(/[^A-Z0-9_]/g, '_');
-        if (envName) {
-          scannerEnv[envName] = parsed;
-        }
-        secretsToMask.push(parsed);
-      } else if (typeof parsed === 'object' && parsed !== null) {
-        for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
-          if (typeof v === 'string' && v.length > 0) {
-            scannerEnv[k] = v;
-            secretsToMask.push(v);
-          }
-        }
-      }
-    }
-  }
-
-  return { gitCreds, scannerEnv, secretsToMask };
 }
 
 async function resolveDefectDojoToken(
@@ -394,11 +285,12 @@ async function handleRunScan(
       .where(eq(systemPolicies.key, DEFAULT_POLICY_KEY))
       .limit(1);
 
-    const resolvedSecrets = await loadResolvedSecrets(
-      db,
-      config.vaultMasterKey,
-      scan.credentialId,
-    );
+    const resolvedSecrets = await resolveScanSecrets(db, {
+      vaultMasterKey: config.vaultMasterKey,
+      scanOwnerId: scan.createdBy,
+      scanCredentialId: scan.credentialId,
+      dojoCredentialId: policyRow?.defectdojoConfig?.credentialId,
+    });
     secretsToMask = resolvedSecrets.secretsToMask;
 
     await mkdir(config.workspacesDir, { recursive: true });

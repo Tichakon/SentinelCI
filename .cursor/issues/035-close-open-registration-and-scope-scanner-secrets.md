@@ -31,7 +31,10 @@
 - เลือกได้ว่าโปรเจกต์ใดใช้ `scanner_secret` ตัวใด และฉีดเฉพาะตัวที่ผูกไว้
 - รองรับ secret ที่ admin แชร์ให้ member ใช้ ตามคำตอบของคำถามเปิดข้อ 1
 
-## คำถามเปิด (ต้องตอบก่อนเริ่ม)
+## ข้อสรุปแล้ว (2026-12-27)
+member ใส่ `SONAR_TOKEN` ของตัวเอง, admin ตั้งรหัสผ่านแรกให้ และเพิ่มงานเปลี่ยนรหัสผ่าน/ลบบัญชีเข้า Phase A (ทางเลือกเดิมเก็บไว้ด้านล่างเพื่ออ้างอิง)
+
+## คำถามเปิด (ตอบแล้ว)
 1. **member ต้องใช้ `SONAR_TOKEN` ของ admin หรือไม่?** หลัง Phase A สแกนของ member จะไม่ได้รับ secret ของ admin งาน SonarQube ของ member จะล้มจนกว่าจะเพิ่ม token ของตัวเอง
    - ทางเลือก ก (แนะนำใน Phase A): ให้แต่ละคนใส่ token เอง
    - ทางเลือก ข: แชร์ได้เฉพาะสแกนที่ใช้ template ของ admin — ต้องตรวจ `include: local` ก่อน เพราะไฟล์จาก repo อาจแทรกคำสั่งเข้า template ได้
@@ -50,6 +53,32 @@
 
 ## นอกขอบเขต
 JWT ไม่หมดอายุ, rate limit ของ login, ค่า `JWT_SECRET`/`VAULT_MASTER_KEY` เริ่มต้น และการปิดบังค่าที่คร่อม chunk — แยกเป็น issue อื่น
+
+## สถานะ Phase A และรายการเอาขึ้น (อ่านก่อน push)
+**Branch ในเครื่อง:** `fix/035-registration-and-secret-scope` — ห้าม push issue นี้แยกจากโค้ด เพราะ repo เป็นสาธารณะ
+
+ดูว่ามี commit ใดรอเอาขึ้น: `git log --oneline origin/main..fix/035-registration-and-secret-scope`
+
+**เสร็จแล้ว (ฝั่ง API/worker)**
+- [x] worker ฉีด `scanner_secret` เฉพาะของเจ้าของสแกน (`apps/worker/src/scan-secrets.ts`)
+- [x] ปิดการสมัคร + กัน admin ซ้ำ, `GET /api/auth/registration`, `ALLOW_REGISTRATION`
+- [x] `GET/POST/DELETE /api/users`, `POST /api/auth/change-password`, `POST /api/credentials/:id/claim`
+- [x] ตรวจ token กับฐานข้อมูลทุกคำขอ (ลบบัญชี/เปลี่ยนรหัสแล้ว token เดิมใช้ไม่ได้)
+- [x] ทดสอบจริงใน Docker แยก: สแกนพร้อมกัน 3 บัญชีด้วย secret ปลอม
+
+**ยังไม่เสร็จ — ต้องครบก่อน push**
+- [ ] เลือก mockup แล้วทำหน้าเว็บ: จัดการผู้ใช้, เปลี่ยนรหัสผ่าน, ซ่อนแท็บสมัคร, ปุ่มรับเป็นเจ้าของ credential
+- [ ] ทดสอบการส่งผลเข้า DefectDojo จริง
+- [ ] ตรวจ browser desktop และ ~375px, รัน `npm test` + `npm run typecheck` ซ้ำ
+- [ ] เพิ่มขั้นตอนใช้หน้าเว็บใน `USER_GUIDE.md` และเพิ่มรายการใน `CHANGELOG.md`
+- [ ] `git fetch` แล้วรวม `origin/main` ล่าสุดก่อน merge
+
+**ตอนเอาขึ้นเครื่องจริง**
+1. ตรวจรายชื่อบัญชีและสำรองฐานข้อมูล (ไม่มีการแก้ schema)
+2. `docker compose up -d --build api worker web` — ต้องขึ้นทั้งสามตัวพร้อมกัน
+3. ทุกคนต้องเข้าสู่ระบบใหม่หนึ่งครั้งด้วยรหัสผ่านเดิม
+4. admin รับเป็นเจ้าของ `scanner_secret` ที่ไม่มีเจ้าของ ไม่เช่นนั้นงาน SonarQube ที่ใช้ secret นั้นจะล้ม
+5. แจ้ง member ที่ใช้ SonarQube ให้เพิ่ม token เอง และ rotate token เดิมถ้ามีบัญชีที่ไม่รู้จัก
 
 ## เกณฑ์เสร็จ (Phase A)
 - [ ] ค่าเริ่มต้น: ฐานข้อมูลว่างสมัครคนแรกได้เป็น `admin`; คนถัดไปได้ `403`; คำขอพร้อมกันได้ admin คนเดียว
