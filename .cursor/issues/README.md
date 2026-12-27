@@ -11,6 +11,7 @@
 | [042](./042-max-concurrent-setting-has-no-effect.md) | ช่อง Max Concurrent ใน `/settings` ไม่มีผลจริง | S | พร้อมทำ |
 | [044](./044-compare-with-previous-scan.md) | เทียบผลกับสแกนครั้งก่อน | M | พร้อมทำ (เลือก mockup ก่อนทำ UI) |
 | [045](./045-shared-team-projects.md) | โปรเจกต์ร่วมของทีม | L | รอตัดสินใจ 4 ข้อในไฟล์ รวมถึงการแก้ schema |
+| [046](./046-external-identity-collision-defectdojo-sonarqube.md) | โปรเจกต์คนละ repo ใช้ DefectDojo engagement หรือ SonarQube key ร่วมกัน | M | รอตัดสินใจ 5 ข้อในไฟล์ รวมถึงการแก้ schema · ทำหลัง 045 |
 
 ## จอดไว้ (Parked)
 | ข้อ | หัวข้อ | เหตุผล |
