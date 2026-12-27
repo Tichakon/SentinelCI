@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Members can scan with a YAML override. The YAML is stored with the scan instead of as a shared template, and "scan again" restores it (issue 041).
 - Scans work from a checkout folder of any name: the job network and workspace volume follow the Compose project name, without setting `JOB_NETWORK_NAME` / `WORKSPACE_VOLUME_NAME` (issue 012).
 - The DefectDojo credential test works for accounts that are not superusers, and tells a rejected token from missing permission (issue 019).
+- The scan result and guide pages no longer scroll sideways on phones when a repository URL, branch or code sample is long.
 
 ### Changed
 - Trivy jobs share one vulnerability database, mounted read-only and updated by the worker once a day, instead of downloading about 157 MB per scan. Existing templates work unchanged; the new `trivy_db` volume takes about 2 GB (issue 011).

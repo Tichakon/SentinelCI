@@ -485,7 +485,7 @@ export default function ScanDetailPage() {
     <div className="mx-auto max-w-7xl space-y-6">
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
+        <div className="min-w-0">
           <div className="flex items-center gap-3">
             <Link
               href="/"
@@ -503,12 +503,12 @@ export default function ScanDetailPage() {
               </span>
             )}
           </div>
-          <h1 className="mt-2 font-mono text-xl font-bold text-white">
+          <h1 className="mt-2 font-mono text-base font-bold text-white [overflow-wrap:anywhere] sm:text-xl">
             {scan ? scan.repoUrl : `Scan ${scanId}`}
           </h1>
           {scan && (
-            <div className="mt-1 flex flex-wrap items-center gap-4 text-xs text-slate-400">
-              <span>
+            <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400">
+              <span className="min-w-0 [overflow-wrap:anywhere]">
                 Branch: <strong className="font-mono text-slate-200">{scan.branch}</strong>
               </span>
               {scan.commitSha && (
