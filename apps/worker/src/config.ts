@@ -12,6 +12,10 @@ export interface WorkerConfig {
   artifactsDir: string;
   workspacesDir: string;
   workspaceVolumeName?: string;
+  trivyDbDir: string;
+  /** Unset: every Trivy job downloads its own database. */
+  trivyDbVolumeName?: string;
+  trivyDbImage: string;
   workerConcurrency: number;
   workspaceOrphanMaxAgeHours: number;
   artifactRetentionDays: number;
@@ -66,6 +70,9 @@ export function loadConfig(): WorkerConfig {
     ),
     workspacesDir: resolve(process.env.WORKSPACES_DIR ?? tmpdir()),
     workspaceVolumeName: process.env.WORKSPACE_VOLUME_NAME?.trim() || undefined,
+    trivyDbDir: resolve(process.env.TRIVY_DB_DIR ?? '/app/trivy-db'),
+    trivyDbVolumeName: process.env.TRIVY_DB_VOLUME_NAME?.trim() || undefined,
+    trivyDbImage: process.env.TRIVY_DB_IMAGE?.trim() || 'aquasec/trivy:latest',
     workerConcurrency,
     workspaceOrphanMaxAgeHours,
     artifactRetentionDays,

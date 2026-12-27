@@ -1,6 +1,7 @@
 import { PassThrough } from 'node:stream';
 import Docker from 'dockerode';
 import type { Redis } from 'ioredis';
+import { TRIVY_DB_MOUNT_PATH } from './trivy-db.js';
 
 const MAX_LOG_BYTES = 10 * 1024 * 1024; // 10 MB
 const TRUNCATION_NOTICE = '\n[LOG TRUNCATED AT 10MB]\n';
@@ -21,6 +22,8 @@ export interface RunJobContainerOptions {
   workspaceDir: string;
   workspaceVolumeName?: string;
   workspaceSubpath?: string;
+  /** Shared vulnerability database, always mounted read-only at a fixed path. */
+  trivyDb?: { volumeName: string; subpath: string };
   beforeScript?: string[];
   script: string[];
   afterScript?: string[];
@@ -205,6 +208,17 @@ export async function runJobContainer(
   const useVolumeSubpath = Boolean(
     options.workspaceVolumeName && options.workspaceSubpath,
   );
+  const trivyDbMounts = options.trivyDb
+    ? [
+        {
+          Type: 'volume' as const,
+          Source: options.trivyDb.volumeName,
+          Target: TRIVY_DB_MOUNT_PATH,
+          ReadOnly: true,
+          VolumeOptions: { Subpath: options.trivyDb.subpath },
+        } as Docker.MountSettings,
+      ]
+    : [];
   const workspaceHostConfig = useVolumeSubpath
     ? {
         Mounts: [
@@ -217,10 +231,12 @@ export async function runJobContainer(
               Subpath: options.workspaceSubpath!,
             },
           } as Docker.MountSettings,
+          ...trivyDbMounts,
         ],
       }
     : {
         Binds: [`${options.workspaceDir}:/workspace:rw`],
+        ...(trivyDbMounts.length > 0 ? { Mounts: trivyDbMounts } : {}),
       };
 
   const containerCreateOptions: Docker.ContainerCreateOptions = {

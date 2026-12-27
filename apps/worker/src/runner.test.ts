@@ -114,6 +114,40 @@ describe('runJobContainer exit detection when container.wait() hangs', () => {
   });
 });
 
+describe('runJobContainer shared Trivy database', () => {
+  it('mounts it read-only next to the workspace and keeps every other restriction', async () => {
+    const create = async (trivyDb?: { volumeName: string; subpath: string }) => {
+      const { docker } = fakeDocker({ waitNeverResolves: false });
+      await runJobContainer({
+        ...baseOptions,
+        docker,
+        workspaceVolumeName: 'ws',
+        workspaceSubpath: 'scan-1',
+        ...(trivyDb ? { trivyDb } : {}),
+      });
+      const arg = vi.mocked(docker.createContainer).mock.calls[0]![0] as unknown as {
+        _body: { HostConfig: Record<string, unknown> & { Mounts: unknown[] } };
+      };
+      return arg._body.HostConfig;
+    };
+
+    const { Mounts: without, ...restWithout } = await create();
+    const { Mounts: withDb, ...restWith } = await create({ volumeName: 'tdb', subpath: 'db-1' });
+    expect(without).toHaveLength(1);
+    expect(withDb).toEqual([
+      ...without,
+      {
+        Type: 'volume',
+        Source: 'tdb',
+        Target: '/trivy-db',
+        ReadOnly: true,
+        VolumeOptions: { Subpath: 'db-1' },
+      },
+    ]);
+    expect(restWith).toEqual(restWithout);
+  });
+});
+
 describe('runJobContainer createContainer secret isolation', () => {
   it('passes container options via _body with an empty _query so Env/Cmd are not serialized to query string', async () => {
     const { docker } = fakeDocker({ waitNeverResolves: false });

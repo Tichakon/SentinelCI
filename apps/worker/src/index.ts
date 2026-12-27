@@ -60,6 +60,12 @@ import { loadPipelineYaml } from './pipeline-source.js';
 import { describeScanSecrets, extractTokenFromPayload, resolveScanSecrets } from './scan-secrets.js';
 import { extractSonarQubeUrlFromLog, toProjectSlug } from './sonarqube.js';
 import {
+  planTrivyJob,
+  TRIVY_DB_UPDATE_SCRIPT,
+  TrivyDbStore,
+  usesSharedTrivyDb,
+} from './trivy-db.js';
+import {
   createSafeLocalFileResolver,
 } from './workspace-files.js';
 import { makeWorkspaceWritable } from './workspace-permissions.js';
@@ -69,6 +75,7 @@ const SCANS_QUEUE_NAME = 'scans';
 const DEFAULT_POLICY_KEY = 'default';
 const ORPHAN_CLEANUP_INTERVAL_MS = 5 * 60 * 1000;
 const DISK_CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
+const TRIVY_DB_UPDATE_TIMEOUT_SEC = 10 * 60;
 const DOJO_MANIFEST_FILENAME = 'dojo-manifest.json';
 
 interface ScanJobPayload {
@@ -234,6 +241,40 @@ async function isScanCancelled(db: Database, scanId: string): Promise<boolean> {
   return !row || row.status === 'cancelled';
 }
 
+/** The update runs in a container with the same restrictions as any scan job. */
+function createTrivyDbStore(config: WorkerConfig, docker: Docker): TrivyDbStore | undefined {
+  const volumeName = config.trivyDbVolumeName;
+  if (!volumeName) {
+    return undefined;
+  }
+  return new TrivyDbStore({
+    dir: config.trivyDbDir,
+    download: async (subpath) => {
+      const result = await runJobContainer({
+        docker,
+        dockerProxyHost: config.dockerProxyHost,
+        egressProxyUrl: config.egressProxyUrl,
+        networkName: config.jobNetworkName,
+        scanId: 'trivy-db-update',
+        jobName: 'trivy-db-update',
+        image: config.trivyDbImage,
+        entrypoint: [''],
+        workspaceDir: join(config.trivyDbDir, subpath),
+        workspaceVolumeName: volumeName,
+        workspaceSubpath: subpath,
+        script: TRIVY_DB_UPDATE_SCRIPT,
+        timeoutSec: TRIVY_DB_UPDATE_TIMEOUT_SEC,
+      });
+      if (result.exitCode !== 0) {
+        const reason = result.timedOut ? 'timed out' : `exit code ${result.exitCode}`;
+        throw new Error(`${reason}: ${result.log.trim().slice(-500)}`);
+      }
+      console.log('[worker] Trivy database updated');
+    },
+    onError: (message) => console.error(`[worker] Trivy database update failed: ${message}`),
+  });
+}
+
 async function handleRunScan(
   scanId: string,
   config: WorkerConfig,
@@ -241,6 +282,7 @@ async function handleRunScan(
   docker: Docker,
   redisPub: Redis,
   activeScans: ActiveScanRegistry,
+  trivyDb: TrivyDbStore | undefined,
 ): Promise<void> {
   const [scan] = await db
     .select()
@@ -447,12 +489,23 @@ async function handleRunScan(
         maxJobTimeoutSec,
       );
 
+      const sharedTrivyDb =
+        trivyDb &&
+        usesSharedTrivyDb({
+          image: parsedJob.image.name,
+          commands: [...parsedJob.beforeScript, ...parsedJob.script, ...parsedJob.afterScript],
+          env: mergedEnv,
+        });
+      const trivyDbVersion = sharedTrivyDb ? await trivyDb.acquire(controller.signal) : undefined;
+      const trivyPlan = sharedTrivyDb ? planTrivyJob(trivyDbVersion) : undefined;
+
       // Repeated per job: job logs are stored, while live events before the page opens are lost
+      const jobNotice = secretsNotice + (trivyPlan?.notice ?? '');
       await publishEvent(redisPub, scanId, {
         type: 'log',
         jobName: parsedJob.name,
         stream: 'stdout',
-        chunk: secretsNotice,
+        chunk: jobNotice,
       });
 
       const result = await runJobContainer({
@@ -467,10 +520,18 @@ async function handleRunScan(
         workspaceDir,
         workspaceVolumeName: config.workspaceVolumeName,
         workspaceSubpath,
-        beforeScript: parsedJob.beforeScript,
+        ...(trivyDbVersion && config.trivyDbVolumeName
+          ? {
+              trivyDb: {
+                volumeName: config.trivyDbVolumeName,
+                subpath: trivyDbVersion.subpath,
+              },
+            }
+          : {}),
+        beforeScript: [...(trivyPlan?.beforeScript ?? []), ...parsedJob.beforeScript],
         script: parsedJob.script,
-        afterScript: parsedJob.afterScript,
-        env: mergedEnv,
+        afterScript: [...parsedJob.afterScript, ...(trivyPlan?.afterScript ?? [])],
+        env: { ...mergedEnv, ...trivyPlan?.env },
         memoryMb: resourceLimits.memoryMb ?? 1024,
         cpuLimit: resourceLimits.cpuLimit ?? 1,
         timeoutSec: jobTimeoutSec,
@@ -483,7 +544,7 @@ async function handleRunScan(
         logsDir,
         `${sanitizeFileSegment(parsedJob.name)}.log`,
       );
-      await writeFile(logPath, secretsNotice + result.log, 'utf8');
+      await writeFile(logPath, jobNotice + result.log, 'utf8');
 
       if (result.cancelled || (await checkCancelled())) {
         if (jobRowId) {
@@ -765,6 +826,14 @@ async function main(): Promise<void> {
   });
 
   const activeScans = new ActiveScanRegistry();
+  const trivyDb = createTrivyDbStore(config, docker);
+  const pruneTrivyDb = (): void => {
+    void trivyDb?.prune().catch((err: unknown) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error(`[worker] Trivy database cleanup error: ${msg}`);
+    });
+  };
+  pruneTrivyDb();
 
   redisCancelSub.on('message', (channel: string, message: string) => {
     if (channel !== SCAN_CANCEL_CHANNEL) {
@@ -843,7 +912,7 @@ async function main(): Promise<void> {
         return;
       }
 
-      await handleRunScan(scanId, config, db, docker, redisPub, activeScans);
+      await handleRunScan(scanId, config, db, docker, redisPub, activeScans, trivyDb);
     },
     {
       connection: workerConnection,
@@ -879,6 +948,7 @@ async function main(): Promise<void> {
 
   // Periodic disk cleanup (orphan workspaces + artifact retention) every hour
   const diskCleanupTimer = setInterval(() => {
+    pruneTrivyDb();
     void runWorkerDiskCleanup({
       db,
       workspacesDir: config.workspacesDir,
