@@ -6,9 +6,11 @@ import {
   type CredentialRecord,
   type CredentialType,
 } from '@/lib/api';
+import { ShareSecretDialog } from './ShareSecretDialog';
 
 interface CredentialVaultSectionProps {
   isAdmin: boolean;
+  currentUserId: string;
   credentials: CredentialRecord[];
   onCredentialsChange: React.Dispatch<React.SetStateAction<CredentialRecord[]>>;
   onDeletedCredential?: (id: string) => void;
@@ -64,6 +66,7 @@ function getExpirationStatus(expiresAt?: string | null): {
 export function CredentialVaultSection({
   credentials,
   isAdmin,
+  currentUserId,
   onCredentialsChange,
   onDeletedCredential,
   onNotice,
@@ -111,6 +114,7 @@ export function CredentialVaultSection({
     Record<string, { ok: boolean; message: string }>
   >({});
 
+  const [sharingCred, setSharingCred] = useState<CredentialRecord | null>(null);
   const [claimingId, setClaimingId] = useState<string | null>(null);
 
   // Delete confirmation modal
@@ -385,7 +389,14 @@ export function CredentialVaultSection({
           {credentials.map((cred) => {
             const meta = TYPE_META[cred.type];
             const expStatus = getExpirationStatus(cred.expiresAt);
-            const usageCount = cred.usage?.count ?? 0;
+            const usageItems = cred.usage?.items ?? [];
+            const usedIn = usageItems.filter((i) => i.kind !== 'share');
+            const sharedWith = usageItems.filter((i) => i.kind === 'share');
+            const canShare =
+              isAdmin &&
+              cred.type === 'scanner_secret' &&
+              cred.createdBy === currentUserId &&
+              !usageItems.some((i) => i.kind === 'defectdojo');
             const quickRes = cardTestResult[cred.id];
 
             return (
@@ -408,12 +419,20 @@ export function CredentialVaultSection({
                         ไม่มีเจ้าของ
                       </span>
                     )}
-                    {usageCount > 0 && (
+                    {usedIn.length > 0 && (
                       <span
-                        title={cred.usage?.items.map((i) => i.label).join(', ')}
+                        title={usedIn.map((i) => i.label).join(', ')}
                         className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300 ring-1 ring-emerald-500/30"
                       >
-                        ใช้ใน {usageCount} แห่ง
+                        ใช้ใน {usedIn.length} แห่ง
+                      </span>
+                    )}
+                    {sharedWith.length > 0 && (
+                      <span
+                        title={sharedWith.map((i) => i.label).join(', ')}
+                        className="rounded bg-cyan-500/15 px-1.5 py-0.5 text-[10px] font-medium text-cyan-300 ring-1 ring-cyan-500/30"
+                      >
+                        แชร์ให้ {sharedWith.length} คน
                       </span>
                     )}
                     {expStatus && (
@@ -472,6 +491,16 @@ export function CredentialVaultSection({
                       className="rounded border border-amber-500/40 px-2.5 py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-950/60 disabled:opacity-50"
                     >
                       {claimingId === cred.id ? 'กำลังบันทึก...' : 'รับเป็นเจ้าของ'}
+                    </button>
+                  )}
+                  {canShare && (
+                    <button
+                      type="button"
+                      onClick={() => setSharingCred(cred)}
+                      aria-label={`แชร์ ${cred.name}`}
+                      className="rounded border border-slate-700 bg-surface-900 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-surface-800"
+                    >
+                      แชร์
                     </button>
                   )}
                   <button
@@ -936,6 +965,22 @@ export function CredentialVaultSection({
       )}
 
       {/* Confirm Delete Modal */}
+      {sharingCred && (
+        <ShareSecretDialog
+          credential={sharingCred}
+          onClose={() => setSharingCred(null)}
+          onSaved={(count) => {
+            onNotice(
+              count > 0
+                ? `แชร์ "${sharingCred.name}" ให้สมาชิก ${count} คนแล้ว`
+                : `เลิกแชร์ "${sharingCred.name}" แล้ว`,
+            );
+            setSharingCred(null);
+            void api.listCredentials().then((res) => onCredentialsChange(res.credentials));
+          }}
+        />
+      )}
+
       {deletingCred && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"

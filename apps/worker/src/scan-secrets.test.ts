@@ -1,134 +1,178 @@
-import { credentials, encryptSecret, type Database } from '@scanner/db';
-import { PgDialect } from 'drizzle-orm/pg-core';
-import type { SQL } from 'drizzle-orm';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { resolveScanSecrets } from './scan-secrets.js';
+import {
+  credentials,
+  credentialShares,
+  encryptSecret,
+  projects,
+  projectScannerSecrets,
+  users,
+  type CredentialType,
+  type Database,
+} from '@scanner/db';
+import { createTestDb } from '@scanner/db/testing';
+import { eq } from 'drizzle-orm';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describeScanSecrets, resolveScanSecrets } from './scan-secrets.js';
 
 const KEY = 'ab'.repeat(32);
-const USER_A = '00000000-0000-4000-8000-00000000000a';
-const USER_B = '00000000-0000-4000-8000-00000000000b';
+let db: Database;
+let close: () => Promise<void>;
+let userA: string;
+let userB: string;
+let projectA: string;
+let projectB: string;
+let clock = 0;
 
-interface Row {
-  id: string;
-  name: string;
-  type: string;
-  encryptedPayload: string;
-  createdBy: string | null;
+async function addUser(email: string) {
+  const [row] = await db.insert(users).values({ email, passwordHash: 'x' }).returning();
+  return row!.id;
 }
 
-function row(id: string, type: string, payload: unknown, createdBy: string | null): Row {
+async function addProject(createdBy: string, name = 'p') {
+  const [row] = await db
+    .insert(projects)
+    .values({ name, repoUrl: `https://example.com/${name}`, createdBy })
+    .returning();
+  return row!.id;
+}
+
+async function addCredential(
+  createdBy: string | null,
+  payload: unknown,
+  { type = 'scanner_secret' as CredentialType, name = 'secret' } = {},
+) {
   const plain = typeof payload === 'string' ? payload : JSON.stringify(payload);
-  return { id, name: `cred ${id}`, type, encryptedPayload: encryptSecret(plain, KEY), createdBy };
+  const [row] = await db
+    .insert(credentials)
+    .values({
+      name,
+      type,
+      encryptedPayload: encryptSecret(plain, KEY),
+      createdBy,
+      createdAt: new Date(1_700_000_000_000 + clock++ * 1000),
+    })
+    .returning();
+  return row!.id;
 }
 
-/** Returns every row whatever the WHERE clause is, so the in-process filter is tested on its own. */
-function fakeDb(rows: Row[]) {
-  const captured: { where?: SQL } = {};
-  const db = {
-    select: () => ({
-      from: (table: unknown) => {
-        expect(table).toBe(credentials);
-        return {
-          where: (cond: SQL) => {
-            captured.where = cond;
-            return { orderBy: async () => rows };
-          },
-        };
-      },
-    }),
-  } as unknown as Database;
-  return { db, captured };
-}
-
-const rows = [
-  row('sonar-a', 'scanner_secret', { SONAR_TOKEN: 'token-of-user-a' }, USER_A),
-  row('sonar-b', 'scanner_secret', { SONAR_TOKEN: 'token-of-user-b' }, USER_B),
-  row('orphan', 'scanner_secret', { ORPHAN_TOKEN: 'token-of-nobody' }, null),
-  row('dojo', 'scanner_secret', { apiToken: 'dojo-api-token' }, USER_A),
-  row('pat-a', 'git_pat', { token: 'git-token-a' }, USER_A),
-  row('pat-b', 'git_pat', { token: 'git-token-b' }, USER_B),
-];
+const bind = (projectId: string, ...ids: string[]) =>
+  db.insert(projectScannerSecrets).values(ids.map((credentialId) => ({ projectId, credentialId })));
+const share = (credentialId: string, userId: string) =>
+  db.insert(credentialShares).values({ credentialId, userId });
+const resolve = (scope: Partial<Parameters<typeof resolveScanSecrets>[1]>) =>
+  resolveScanSecrets(db, { vaultMasterKey: KEY, ...scope });
 
 describe('resolveScanSecrets', () => {
+  beforeAll(async () => {
+    ({ db, close } = await createTestDb());
+  }, 30_000);
+  afterAll(() => close());
+  beforeEach(async () => {
+    await db.delete(credentials);
+    await db.delete(users);
+    userA = await addUser('a@example.com');
+    userB = await addUser('b@example.com');
+    projectA = await addProject(userA);
+    projectB = await addProject(userB);
+  });
   afterEach(() => vi.restoreAllMocks());
 
-  it('injects only scanner secrets owned by the user who created the scan', async () => {
-    const a = await resolveScanSecrets(fakeDb(rows).db, {
-      vaultMasterKey: KEY,
-      scanOwnerId: USER_A,
-      dojoCredentialId: 'dojo',
-    });
-    const b = await resolveScanSecrets(fakeDb(rows).db, {
-      vaultMasterKey: KEY,
-      scanOwnerId: USER_B,
-      dojoCredentialId: 'dojo',
-    });
-    expect(a.scannerEnv).toEqual({ SONAR_TOKEN: 'token-of-user-a' });
-    expect(b.scannerEnv).toEqual({ SONAR_TOKEN: 'token-of-user-b' });
+  it('injects only the secrets bound to the scanned project', async () => {
+    const bound = await addCredential(userA, { SONAR_TOKEN: 'bound' });
+    await addCredential(userA, { OTHER_TOKEN: 'not-bound' });
+    const elsewhere = await addCredential(userA, { ELSEWHERE: 'other-project' });
+    await bind(projectA, bound);
+    await bind(await addProject(userA, 'second'), elsewhere);
+
+    const res = await resolve({ scanOwnerId: userA, projectId: projectA });
+    expect(res.scannerEnv).toEqual({ SONAR_TOKEN: 'bound' });
+    expect(res.secretsToMask).toEqual(['bound']);
+    expect(res.injected).toEqual([{ name: 'secret', keys: ['SONAR_TOKEN'] }]);
   });
 
-  it.each([null, undefined, ''])('injects nothing when the scan has no owner (%s)', async (owner) => {
-    const res = await resolveScanSecrets(fakeDb(rows).db, {
-      vaultMasterKey: KEY,
-      scanOwnerId: owner,
-    });
-    expect(res.scannerEnv).toEqual({});
+  it.each([null, undefined, ''])('injects nothing without an owner or a project (%s)', async (none) => {
+    await bind(projectA, await addCredential(userA, { T: 'v' }));
+    expect((await resolve({ scanOwnerId: none, projectId: projectA })).scannerEnv).toEqual({});
+    expect((await resolve({ scanOwnerId: userA, projectId: none })).scannerEnv).toEqual({});
+  });
+
+  it("does not use another user's project or an unshared secret bound to it", async () => {
+    const secretA = await addCredential(userA, { T: 'of-a' });
+    await bind(projectA, secretA);
+    await bind(projectB, secretA);
+    expect((await resolve({ scanOwnerId: userB, projectId: projectA })).scannerEnv).toEqual({});
+    expect((await resolve({ scanOwnerId: userB, projectId: projectB })).scannerEnv).toEqual({});
+  });
+
+  it('injects a shared secret only while it is shared with the scan owner and has an owner', async () => {
+    const secretA = await addCredential(userA, { T: 'of-a' });
+    await bind(projectB, secretA);
+    await share(secretA, userB);
+    const run = () => resolve({ scanOwnerId: userB, projectId: projectB });
+    expect((await run()).scannerEnv).toEqual({ T: 'of-a' });
+
+    await db.delete(credentialShares);
+    expect((await run()).scannerEnv).toEqual({});
+
+    await share(secretA, userB);
+    await db.delete(users).where(eq(users.id, userA));
+    expect((await run()).scannerEnv).toEqual({});
   });
 
   it('never injects the DefectDojo integration credential, but still masks its token', async () => {
-    const res = await resolveScanSecrets(fakeDb(rows).db, {
-      vaultMasterKey: KEY,
-      scanOwnerId: USER_A,
-      dojoCredentialId: 'dojo',
-    });
-    expect(Object.values(res.scannerEnv)).not.toContain('dojo-api-token');
-    expect(res.secretsToMask).toContain('dojo-api-token');
+    const dojo = await addCredential(userA, { apiToken: 'dojo-api-token' });
+    await bind(projectA, dojo);
+    const res = await resolve({ scanOwnerId: userA, projectId: projectA, dojoCredentialId: dojo });
+    expect(res.scannerEnv).toEqual({});
+    expect(res.secretsToMask).toEqual(['dojo-api-token']);
   });
 
   it('uses only the git credential selected for the scan', async () => {
-    const res = await resolveScanSecrets(fakeDb(rows).db, {
-      vaultMasterKey: KEY,
-      scanOwnerId: USER_A,
-      scanCredentialId: 'pat-a',
-    });
-    expect(res.gitCreds).toMatchObject({ type: 'git_pat', token: 'git-token-a' });
-    expect(res.secretsToMask).toEqual(expect.arrayContaining(['git-token-a', 'token-of-user-a']));
-    expect(res.secretsToMask).not.toContain('git-token-b');
+    const pat = await addCredential(userA, { token: 'git-a' }, { type: 'git_pat' });
+    const other = await addCredential(userA, { token: 'git-b' }, { type: 'git_pat' });
+    await bind(projectA, other);
+    const res = await resolve({ scanOwnerId: userA, projectId: projectA, scanCredentialId: pat });
+    expect(res.gitCreds).toMatchObject({ type: 'git_pat', token: 'git-a' });
+    expect(res.scannerEnv).toEqual({});
+    expect(res.secretsToMask).toEqual(['git-a']);
   });
 
-  it('does not inject another user\'s scanner secret passed as the scan credential', async () => {
-    const res = await resolveScanSecrets(fakeDb(rows).db, {
-      vaultMasterKey: KEY,
-      scanOwnerId: USER_B,
-      scanCredentialId: 'sonar-a',
-    });
-    expect(res.scannerEnv).toEqual({ SONAR_TOKEN: 'token-of-user-b' });
+  it('does not inject a scanner secret passed as the scan credential', async () => {
+    const secret = await addCredential(userA, { T: 'v' });
+    const res = await resolve({ scanOwnerId: userA, projectId: projectA, scanCredentialId: secret });
+    expect(res.scannerEnv).toEqual({});
   });
 
-  it('derives the env name from the credential name for plain-text secrets', async () => {
-    const res = await resolveScanSecrets(
-      fakeDb([{ ...row('x', 'scanner_secret', 'plain-value', USER_A), name: 'my token' }]).db,
-      { vaultMasterKey: KEY, scanOwnerId: USER_A },
+  it('lets the newest secret win a duplicate key, warns by name and masks both', async () => {
+    const newest = { name: 'new sonar' };
+    const first = await addCredential(userA, { T: 'old-value' }, { name: 'old sonar' });
+    const second = await addCredential(userA, { T: 'new-value' }, newest);
+    await bind(projectA, second, first);
+    const res = await resolve({ scanOwnerId: userA, projectId: projectA });
+    expect(res.scannerEnv).toEqual({ T: 'new-value' });
+    expect(res.secretsToMask).toEqual(['old-value', 'new-value']);
+    expect(res.warnings).toHaveLength(1);
+    expect(res.warnings[0]).toMatch(/T.*old sonar.*new sonar/);
+    expect(describeScanSecrets(res)).toBe(
+      `[scanner secrets] old sonar (T); new sonar (T)\n[scanner secrets] WARNING: ${res.warnings[0]}\n`,
     );
-    expect(res.scannerEnv).toEqual({ MY_TOKEN: 'plain-value' });
+    expect(describeScanSecrets(res)).not.toMatch(/old-value|new-value/);
   });
 
-  it('filters by owner in the database query as well', async () => {
-    const { db, captured } = fakeDb([]);
-    await resolveScanSecrets(db, { vaultMasterKey: KEY, scanOwnerId: USER_A });
-    const query = new PgDialect().sqlToQuery(captured.where!);
-    expect(query.sql).toContain('"created_by" = ');
-    expect(query.params).toEqual(expect.arrayContaining(['scanner_secret', USER_A]));
+  it('says so when the project has no secret, and masks a value used as a name', async () => {
+    const none = await resolve({ scanOwnerId: userA, projectId: projectA });
+    expect(describeScanSecrets(none)).toBe('[scanner secrets] none selected for this project\n');
+    await bind(projectA, await addCredential(userA, { T: 'pasted-token' }, { name: 'pasted-token' }));
+    const res = await resolve({ scanOwnerId: userA, projectId: projectA });
+    expect(describeScanSecrets(res)).toBe('[scanner secrets] [MASKED] (T)\n');
   });
 
   it('skips undecryptable credentials without logging the secret', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const bad = { ...row('bad', 'scanner_secret', 'zzz', USER_A), encryptedPayload: 'broken' };
-    const res = await resolveScanSecrets(fakeDb([bad, rows[0]!]).db, {
-      vaultMasterKey: KEY,
-      scanOwnerId: USER_A,
-    });
-    expect(res.scannerEnv).toEqual({ SONAR_TOKEN: 'token-of-user-a' });
+    const bad = await addCredential(userA, 'zzz');
+    await db.update(credentials).set({ encryptedPayload: 'broken' }).where(eq(credentials.id, bad));
+    await bind(projectA, bad, await addCredential(userA, { T: 'v' }));
+    const res = await resolve({ scanOwnerId: userA, projectId: projectA });
+    expect(res.scannerEnv).toEqual({ T: 'v' });
     expect(warn).toHaveBeenCalledOnce();
     expect(String(warn.mock.calls[0])).not.toContain('broken');
   });

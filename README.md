@@ -114,7 +114,7 @@ docker compose --profile dev-sonar up -d --build
 ### 3. Push the database schema
 
 ```bash
-docker compose exec -T -w /app/packages/db api npx drizzle-kit push --force
+docker compose run --rm -T -w /app/packages/db api npx drizzle-kit push --force
 docker compose restart api worker
 ```
 

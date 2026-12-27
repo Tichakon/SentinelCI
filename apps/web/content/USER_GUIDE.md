@@ -33,12 +33,16 @@
 2. เลือกประเภท Credential โดยฟอร์มจะปรับช่องกรอกให้ตรงกับแต่ละประเภทโดยอัตโนมัติ:
    - **Git PAT (`git_pat`):** ระบุ `Username` (ไม่บังคับ ค่าเริ่มต้น `oauth2`) และ `Personal Access Token` (มีปุ่มแสดง/ซ่อน)
    - **Git SSH (`git_ssh`):** วาง SSH Private Key แบบหลายบรรทัด หรือกด **อัปโหลดไฟล์ Key** (`.pem`, `id_ed25519` ฯลฯ) พร้อมระบุ `Passphrase` หากมี ระบบจะตรวจรูปแบบ PEM ให้อัตโนมัติ
-   - **Scanner Secret (`scanner_secret`):** เลือกกรอกแบบ **Preset** (DefectDojo API Token, SonarQube Token) หรือ **ตาราง Key–Value** เพื่อฉีดเป็น Environment Variables เข้า Job Container **เฉพาะสแกนที่คุณเป็นคนสั่ง** สมาชิกแต่ละคนต้องเพิ่ม `SONAR_TOKEN` ของตัวเอง ส่วน Token ที่ผูกกับ DefectDojo Integration ระบบใช้ส่งผลเอง จะไม่ถูกส่งเข้า Job
+   - **Scanner Secret (`scanner_secret`):** เลือกกรอกแบบ **Preset** (DefectDojo API Token, SonarQube Token) หรือ **ตาราง Key–Value** เพื่อฉีดเป็น Environment Variables เข้า Job Container **เฉพาะสแกนของโปรเจกต์ที่เลือกใช้ Secret นั้น** (ดู [การเลือก Secret ของโปรเจกต์](#การเลือก-secret-ของโปรเจกต์)) ส่วน Token ที่ผูกกับ DefectDojo Integration ระบบใช้ส่งผลเอง จะไม่ถูกส่งเข้า Job
 3. สามารถเพิ่ม **หมายเหตุ (Description)** และ **วันหมดอายุ (Expires At)** เพื่อให้ระบบแสดงแถบเตือนเมื่อใกล้หมดอายุหรือหมดอายุแล้ว
 4. กด **ทดสอบ (Test)** พร้อมระบุ Repository URL หรือ API URL (ไม่บังคับ) เพื่อตรวจสอบรูปแบบหรือการเชื่อมต่อก่อนบันทึก (ระบบจะปฏิเสธ URL ที่ชี้ไปยัง `localhost`/loopback, Cloud Metadata `169.254.169.254`, IPv4-mapped IPv6, service ภายในระบบ เช่น `docker-proxy`/`postgres`/`redis` และไม่อนุญาตให้ทำ HTTP Redirect เพื่อป้องกัน SSRF)
 5. **สิทธิ์การเข้าถึง Credential:** ผู้ใช้ `Member` จะเห็น แก้ไข ทดสอบ ลบ และนำไปผูกกับโปรเจกต์/สแกน/Git Import ได้เฉพาะ Credential ที่ตนเองสร้างขึ้นเท่านั้น ส่วน `Admin` สามารถจัดการได้ทั้งหมด Credential ที่ไม่มีเจ้าของ (ผู้สร้างถูกลบบัญชี) จะไม่ถูกส่งเข้าสแกนใด จนกว่า `Admin` จะกดปุ่ม **รับเป็นเจ้าของ** บนการ์ดที่มีป้าย **ไม่มีเจ้าของ**
 6. **การแก้ไข / หมุนเวียน (Rotate) Secret:** กดปุ่ม **แก้ไข / Rotate** บนการ์ดเพื่อแก้ชื่อ/หมายเหตุ/วันหมดอายุ หรือติ๊ก **หมุนเวียนค่า Secret ใหม่** โดยไม่ทำให้การผูกใช้งานใน Template Source และ DefectDojo หลุด
 7. **การลบ:** ระบบจะแสดงจำนวนและรายชื่อจุดที่กำลังใช้งาน Credential นั้นอยู่ และให้ยืนยันก่อนลบเสมอ หาก Credential นั้นผูกอยู่กับ DefectDojo Integration ระบบจะปลดการผูกออกจากฐานข้อมูลให้อัตโนมัติ
+8. **การแชร์ Scanner Secret (สำหรับ Admin):** กดปุ่ม **แชร์** บน Scanner Secret ที่ตนเองเป็นเจ้าของ แล้วเลือกสมาชิกเป็นรายคน
+   - สมาชิกที่ได้รับแชร์เลือกใช้ Secret นั้นในโปรเจกต์ของตนเองได้ และเห็นเฉพาะชื่อ แก้ไขหรือลบไม่ได้ คนที่ไม่ได้รับแชร์จะไม่เห็น
+   - **คนที่ได้รับแชร์อ่านค่าจริงได้ผ่านคำสั่งในสแกน** จึงควรแชร์เฉพาะคนที่ไว้ใจ และใช้ Token ที่มีสิทธิ์เท่าที่จำเป็น
+   - เมื่อเลิกแชร์ Secret จะถูกถอดออกจากโปรเจกต์ของคนนั้นทันที หากเคยอ่านค่าไปแล้วควร Rotate Token ด้วย
 
 ---
 
@@ -88,6 +92,14 @@
    - **Auto-group ตาม Git Org / Namespace อัตโนมัติ** (สร้าง/จับคู่ Group ตาม Org หรือ Subgroup ของ Git ให้เลย)
    - **ใส่ลง Group ที่มีอยู่แล้ว** หรือ **สร้าง Group ใหม่** หรือ **ไม่จัดกลุ่ม (Ungrouped)**
 5. กด **นำเข้า** ระบบจะสร้างโปรเจกต์พร้อมผูก `Default Branch` และ `Default Credential` (PAT ที่ใช้ดึง) ให้อัตโนมัติ
+
+### การเลือก Secret ของโปรเจกต์
+
+การ์ด **Secret ที่ใช้ตอนสแกน** ในหน้า `/projects/[id]` กำหนดว่าสแกนของโปรเจกต์นี้จะได้รับ Scanner Secret ตัวใด ติ๊กตัวที่ต้องการแล้วกด **บันทึก**
+- ตัวที่ไม่ได้เลือกจะไม่ถูกส่งเข้าสแกน **โปรเจกต์ใหม่จะยังไม่มี Secret** ต้องเลือกก่อนสแกนด้วยเครื่องมือที่ใช้ Token เช่น SonarQube
+- รายการมี Secret ของคุณเอง และตัวที่ Admin แชร์ให้ (มีป้าย **แชร์จาก Admin**) พร้อมชื่อตัวแปร แต่ไม่แสดงค่า
+- เลือก Secret สองตัวที่ใช้ชื่อตัวแปรเดียวกันพร้อมกันไม่ได้ ถ้าชื่อซ้ำกันภายหลังเพราะแก้ไข Secret ระบบจะใช้ตัวที่สร้างล่าสุดและแจ้งเตือนที่ต้น Log ของแต่ละ Job
+- หน้า `/scans/new` แสดงชื่อ Secret ที่จะใช้เมื่อเลือกโปรเจกต์ และต้น Log ของแต่ละ Job บอกชื่อ Secret ที่ได้รับจริง
 
 ---
 
@@ -197,6 +209,8 @@ docker compose --profile dev-sonar up -d
 2. ใน SentinelCI ไปที่ `/settings` → **Credentials Vault** → กดเพิ่ม Secret ประเภท `scanner_secret` เลือก Preset **SonarQube Token** แล้วใส่:
    - `SONAR_TOKEN`: Token ที่สร้างจาก SonarQube
    - `SONAR_HOST_URL`: `http://sonarqube:9000` (สำหรับ `dev-sonar` ภายใน Docker) หรือ URL ของ SonarQube/SonarCloud จริง
+
+   แล้วเลือก Secret นี้ในการ์ด **Secret ที่ใช้ตอนสแกน** ของโปรเจกต์ที่จะสแกน
 3. ใน `/settings` → **Image Allowlist** เพิ่ม:
    - `sonarsource/sonar-scanner-cli:*` (สำหรับรันสแกน)
    - `python:3.12-alpine` (หากต้องการใช้ Job `sonarqube-export` เพื่อสร้างไฟล์รายงาน `.json` และ `.html`)

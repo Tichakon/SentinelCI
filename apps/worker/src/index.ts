@@ -57,7 +57,7 @@ import {
   resetScanJobsForRun,
   SCAN_CANCEL_CHANNEL,
 } from './lifecycle.js';
-import { extractTokenFromPayload, resolveScanSecrets } from './scan-secrets.js';
+import { describeScanSecrets, extractTokenFromPayload, resolveScanSecrets } from './scan-secrets.js';
 import { extractSonarQubeUrlFromLog, toProjectSlug } from './sonarqube.js';
 import {
   createSafeLocalFileResolver,
@@ -288,6 +288,7 @@ async function handleRunScan(
     const resolvedSecrets = await resolveScanSecrets(db, {
       vaultMasterKey: config.vaultMasterKey,
       scanOwnerId: scan.createdBy,
+      projectId: scan.projectId,
       scanCredentialId: scan.credentialId,
       dojoCredentialId: policyRow?.defectdojoConfig?.credentialId,
     });
@@ -306,6 +307,8 @@ async function handleRunScan(
       stream: 'stdout',
       chunk: `Cloning ${scan.repoUrl} (branch: ${scan.branch})...\n`,
     });
+
+    const secretsNotice = describeScanSecrets(resolvedSecrets);
 
     const ignorePaths = scan.ignorePaths ?? [];
     if (ignorePaths.length > 0) {
@@ -469,6 +472,14 @@ async function handleRunScan(
         maxJobTimeoutSec,
       );
 
+      // Repeated per job: job logs are stored, while live events before the page opens are lost
+      await publishEvent(redisPub, scanId, {
+        type: 'log',
+        jobName: parsedJob.name,
+        stream: 'stdout',
+        chunk: secretsNotice,
+      });
+
       const result = await runJobContainer({
         docker,
         dockerProxyHost: config.dockerProxyHost,
@@ -497,7 +508,7 @@ async function handleRunScan(
         logsDir,
         `${sanitizeFileSegment(parsedJob.name)}.log`,
       );
-      await writeFile(logPath, result.log, 'utf8');
+      await writeFile(logPath, secretsNotice + result.log, 'utf8');
 
       if (result.cancelled || (await checkCancelled())) {
         if (jobRowId) {

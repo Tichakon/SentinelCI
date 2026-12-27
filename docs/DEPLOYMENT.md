@@ -132,10 +132,10 @@ docker compose logs -f api worker
 
 ## 6. สร้างตารางฐานข้อมูล (ต้องทำเองทุกครั้งที่ติดตั้งหรืออัปเดต schema)
 
-ระบบ **ไม่มี migration อัตโนมัติตอนเริ่ม** ต้องรันคำสั่งนี้หลัง `api` ทำงานแล้ว
+ระบบ **ไม่มี migration อัตโนมัติตอนเริ่ม** ต้องรันคำสั่งนี้เอง ก่อนมีตาราง `api` จะรีสตาร์ตซ้ำ จึงใช้ `run --rm` แทน `exec`
 
 ```bash
-docker compose exec -T -w /app/packages/db api npx drizzle-kit push --force
+docker compose run --rm -T -w /app/packages/db api npx drizzle-kit push --force
 ```
 
 ถ้าคำสั่งรันสำเร็จ ให้เริ่ม `api` ใหม่หนึ่งครั้งเพื่อให้โค้ดอ่านตารางใหม่
@@ -197,8 +197,11 @@ cd security
 git pull origin main
 docker compose up -d --build
 docker compose exec -T -w /app/packages/db api npx drizzle-kit push --force
+docker compose exec -T -w /app/apps/api api npx tsx src/scripts/bind-existing-secrets.ts
 docker compose restart api worker
 ```
+
+`bind-existing-secrets.ts` ใช้ตอนอัปเดตมาเป็นเวอร์ชันที่เลือก Secret ตามโปรเจกต์ โดยผูก Scanner Secret ของเจ้าของเข้ากับโปรเจกต์เดิม เพื่อให้สแกนได้เหมือนเดิม ให้รันก่อนเปิดให้ผู้ใช้เข้าใช้งาน ถ้ามีโปรเจกต์ใดเลือก Secret ไว้แล้ว สคริปต์จะไม่แก้อะไร จึงรันซ้ำได้
 
 ถ้าเปลี่ยน `NEXT_PUBLIC_API_URL` ให้ build `web` ใหม่ด้วยเสมอ (ดูหัวข้อ 8)
 

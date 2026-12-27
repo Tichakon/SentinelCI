@@ -8,11 +8,9 @@
 ## คิวเปิด (Open)
 | ข้อ | หัวข้อ | ขนาด | สถานะ |
 |---|---|---|---|
-| [036](./036-bind-scanner-secrets-to-projects.md) | ผูก `scanner_secret` กับโปรเจกต์ + แชร์ให้ member (แยกจาก Phase B ของ 035) | M–L | เปิด — ต้องอนุมัติแก้ schema ก่อน |
 | [010](./010-project-standards-readiness-check.md) | ตรวจมาตรฐานโครงสร้างโปรเจกต์ (Project Readiness) — Phase A: job มาตรฐานใน Pipeline ส่งผลเป็น SARIF / Phase B: การ์ด Project Readiness ใน SentinelCI | L (แบ่ง 2 sessions) | เปิด — รอตอบคำถามเปิดก่อนเริ่ม Phase B |
 | [011](./011-trivy-db-cache-across-scans.md) | Trivy โหลด Vulnerability DB ใหม่ทุกสแกน — ทำ cache ข้ามสแกน (เลือก volume แชร์ / DB `:ro` อัปเดตตามรอบ / mirror ภายใน) | M | เปิด — รอผู้ใช้เลือกทางเลือก + อนุมัติแตะ Sandbox Policy |
 | [012](./012-compose-fixed-network-volume-names.md) | ชื่อ network/volume ของ Job Container ผูกกับชื่อโฟลเดอร์ ทำให้สแกนล้มเมื่อ clone ลงโฟลเดอร์อื่น — กำหนด `name:` ตายตัวใน compose | S | เปิด |
-| [013](./013-scanner-secret-key-collision-and-scoping.md) | `scanner_secret` ที่ key ซ้ำทับกันแบบสุ่ม + ถูกฉีดให้ทุกสแกนทุกโปรเจกต์ — ขั้นต่ำ: ลำดับแน่นอน+เตือน / เต็ม: ผูกตามโปรเจกต์ | S–M (เต็ม M–L) | เปิด — เต็มรูปแบบต้องถามก่อนแก้ schema |
 | [014](./014-pipeline-template-gitleaks-html-lighter-image.md) | job `gitleaks-html` ใช้ image semgrep เพียงเพื่อรัน python → เปลี่ยนเป็น `python:3.12-alpine` | S | เปิด — ต้องหา Starter Template ต้นทางก่อน |
 | [019](./019-defectdojo-test-button-false-negative.md) | ปุ่มทดสอบ DefectDojo แจ้ง 403 กับบัญชีที่ไม่ใช่ admin ทั้งที่ token ใช้ได้ — เปลี่ยน endpoint เป็น `/api/v2/product_types/` | S | เปิด |
 
@@ -24,6 +22,8 @@
 ## เสร็จแล้ว (Done)
 | ข้อ | หัวข้อ | หมายเหตุ |
 |---|---|---|
+| [036](./done/036-bind-scanner-secrets-to-projects.md) | ผูก `scanner_secret` กับโปรเจกต์ + แชร์ให้ member รายคน | ตาราง `project_scanner_secrets`, `credential_shares`; `apps/api/src/routes/scanner-secrets.ts`, การ์ดในหน้าโปรเจกต์, สคริปต์ `bind-existing-secrets.ts` |
+| [013](./done/013-scanner-secret-key-collision-and-scoping.md) | `scanner_secret` ที่ key ซ้ำทับกันแบบสุ่ม | ทำรวมกับ 036: ปฏิเสธตอนเลือก key ซ้ำ, worker เรียงลำดับแน่นอนและเตือนที่ต้น log ของแต่ละ job |
 | [039](./done/039-self-hosted-monaco.md) | **P3 Security:** เสิร์ฟตัวแก้ไข YAML จากระบบเราเองแทน CDN | `monaco-local.ts` build รวมกับเว็บ และสลับ `dompurify` ที่ฝังใน Monaco ผ่าน `next.config.ts` |
 | [038](./done/038-dependency-upgrades.md) | **P2 Security:** อัปแพ็กเกจที่มีช่องโหว่ | `@fastify/jwt` 10, `drizzle-orm` 0.45, `next` 15.5.31, `vitest` 5 และ `overrides` ใน `package.json`; ทดสอบสแกนกับ DefectDojo/SonarQube จริงแล้ว |
 | [037](./done/037-auth-hardening.md) | **P1 Security:** จำกัดการลองรหัสผ่าน, session 7 วัน และไม่เริ่มระบบด้วยค่าลับเริ่มต้น | `attempt-limiter.ts` (Redis + สำรองในหน่วยความจำ), `TRUST_PROXY`, สคริปต์ `rotate-vault-key.ts`; ทดสอบสแกนกับ DefectDojo/SonarQube จริงแล้ว |

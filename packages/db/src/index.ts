@@ -8,6 +8,7 @@ export {
   parseGitPatPayload,
   parseGitSshPayload,
   parseScannerSecretPayload,
+  scannerSecretEnv,
   validateCredentialPayload,
 } from './credential-payload.js';
 export type {
