@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
+import type { DojoIdentity } from './scan-identity.js';
 
 export interface DefectDojoClientConfig {
   url: string;
@@ -11,7 +12,7 @@ export interface DefectDojoClientConfig {
 
 export interface DefectDojoImportParams {
   repoUrl: string;
-  projectName?: string;
+  identity: DojoIdentity;
   scanId: string;
   filePath: string;
   scanType: string;
@@ -30,54 +31,23 @@ const INTERNAL_DOJO_HOSTS = new Set([
   'host.docker.internal',
 ]);
 
-/**
- * Product identity = `host/owner/repo` from the Git URL (no credentials, no .git suffix).
- * Project names are NOT used because they can collide across different repositories.
- */
-export function deriveProductName(repoUrl: string): string {
-  try {
-    const parsed = new URL(repoUrl);
-    const path = parsed.pathname
-      .replace(/^\/+/, '')
-      .replace(/\/+$/, '')
-      .replace(/\.git$/i, '')
-      .trim();
-    return path ? `${parsed.hostname}/${path}` : parsed.hostname;
-  } catch {
-    return 'gitlab-ci-scanner';
-  }
-}
-
-/**
- * Project label used as the DefectDojo product name. The plain project name is used unless
- * another project with the same name points at a different repo; then the repo path is appended
- * so the two never merge into one product.
- */
-export function buildDefectDojoProjectLabel(
-  projectName: string,
-  repoUrl: string,
-  nameCollides: boolean,
-): string {
-  const name = projectName.trim();
-  if (!nameCollides) {
-    return name;
-  }
-  return `${name} (${deriveProductName(repoUrl)})`;
-}
-
-export function resolveDefectDojoProductName(
-  configProductName?: string,
-  projectName?: string,
-  repoUrl = '',
-): string {
+export function resolveDefectDojoTarget(
+  configProductName: string | undefined,
+  identity: DojoIdentity,
+  branch?: string,
+): { productName: string; engagementName: string } {
+  const engagementName = resolveDefectDojoEngagementName(branch);
   // Explicit admin override (Settings → Default Product Name) wins if set.
-  if (configProductName?.trim()) {
-    return configProductName.trim();
+  const shared = configProductName?.trim();
+  if (!shared) {
+    return { productName: identity.productName, engagementName };
   }
-  if (projectName?.trim()) {
-    return projectName.trim();
-  }
-  return deriveProductName(repoUrl);
+  return {
+    productName: shared,
+    engagementName: identity.engagementTag
+      ? `${engagementName} [${identity.engagementTag}]`
+      : engagementName,
+  };
 }
 
 export function resolveDefectDojoEngagementName(branch?: string): string {
@@ -138,18 +108,9 @@ export async function importToDefectDojo(
     'product_type_name',
     config.productTypeName?.trim() || 'SentinelCI',
   );
-  formData.append(
-    'product_name',
-    resolveDefectDojoProductName(
-      config.productName,
-      params.projectName,
-      params.repoUrl,
-    ),
-  );
-  formData.append(
-    'engagement_name',
-    resolveDefectDojoEngagementName(params.branch),
-  );
+  const target = resolveDefectDojoTarget(config.productName, params.identity, params.branch);
+  formData.append('product_name', target.productName);
+  formData.append('engagement_name', target.engagementName);
   formData.append('test_title', params.tool?.trim() || params.scanType);
   formData.append('build_id', params.scanId);
   formData.append('auto_create_context', 'true');

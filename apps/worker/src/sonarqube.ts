@@ -87,12 +87,3 @@ export function extractSonarQubeUrlFromLog(
 
   return null;
 }
-
-export function toProjectSlug(input: string): string {
-  const slug = input
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-  return slug || 'project';
-}

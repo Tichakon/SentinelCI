@@ -3,72 +3,34 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  buildDefectDojoProjectLabel,
   importToDefectDojo,
   resolveDefectDojoEngagementName,
-  resolveDefectDojoProductName,
   resolveDefectDojoPublicBaseUrl,
+  resolveDefectDojoTarget,
 } from './defectdojo.js';
 
-describe('resolveDefectDojoProductName', () => {
-  it('prefers explicit admin productName over projectName and repoUrl', () => {
-    expect(
-      resolveDefectDojoProductName(
-        'Custom Product',
-        'My App Project',
-        'https://github.com/org/repo.git',
-      ),
-    ).toBe('Custom Product');
+describe('resolveDefectDojoTarget', () => {
+  const a = { productName: 'mimi (a) #1', engagementTag: 'mimi-1' };
+  const b = { productName: 'mimi (b) #2', engagementTag: 'mimi-2' };
+
+  it('gives each project its own product', () => {
+    expect(resolveDefectDojoTarget('', a, 'main')).toEqual({
+      productName: 'mimi (a) #1',
+      engagementName: 'CI/CD - main',
+    });
+    expect(resolveDefectDojoTarget(' ', b, 'main').productName).toBe('mimi (b) #2');
   });
 
-  it('uses SentinelCI projectName when admin productName is empty', () => {
-    expect(
-      resolveDefectDojoProductName(
-        '',
-        'Payment Service',
-        'https://github.com/org/payment-service.git',
-      ),
-    ).toBe('Payment Service');
+  it('separates projects by engagement when an admin sends all of them to one product', () => {
+    expect(resolveDefectDojoTarget('Shared', a, 'main')).toEqual({
+      productName: 'Shared',
+      engagementName: 'CI/CD - main [mimi-1]',
+    });
+    expect(resolveDefectDojoTarget('Shared', b, 'main').engagementName).toBe('CI/CD - main [mimi-2]');
   });
 
-  it('falls back to host + repo path when projectName is missing', () => {
-    expect(
-      resolveDefectDojoProductName(
-        undefined,
-        undefined,
-        'https://github.com/org/payment-service.git',
-      ),
-    ).toBe('github.com/org/payment-service');
-  });
-
-  it('keeps different hosts with the same repo path distinct in fallback', () => {
-    expect(
-      resolveDefectDojoProductName(
-        undefined,
-        undefined,
-        'https://gitlab.company.com/org/payment-service.git',
-      ),
-    ).toBe('gitlab.company.com/org/payment-service');
-  });
-});
-
-describe('buildDefectDojoProjectLabel', () => {
-  it('uses the plain project name when no other project shares it', () => {
-    expect(
-      buildDefectDojoProjectLabel('mimi', 'https://github.com/tichakon/mimi.git', false),
-    ).toBe('mimi');
-  });
-
-  it('appends the repo path only when the project name collides with another repo', () => {
-    expect(
-      buildDefectDojoProjectLabel('mimi', 'https://github.com/tichakon/mimi.git', true),
-    ).toBe('mimi (github.com/tichakon/mimi)');
-  });
-
-  it('keeps same-named projects from different hosts distinct when colliding', () => {
-    expect(
-      buildDefectDojoProjectLabel('api', 'https://gitlab.company.com/team/api.git', true),
-    ).toBe('api (gitlab.company.com/team/api)');
+  it('keeps the previous engagement name for a project without a stored identity', () => {
+    expect(resolveDefectDojoTarget('Shared', { productName: 'mimi' }, 'main').engagementName).toBe('CI/CD - main');
   });
 });
 
@@ -115,7 +77,7 @@ describe('importToDefectDojo', () => {
     vi.restoreAllMocks();
   });
 
-  it('sends product_type_name, projectName as product_name, auto_create_context and returns public engagement URL', async () => {
+  it('sends product_type_name, the project identity as product_name, auto_create_context and returns public engagement URL', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'dojo-test-'));
     const reportPath = join(dir, 'semgrep.json');
     await writeFile(reportPath, JSON.stringify({ results: [] }), 'utf8');
@@ -141,7 +103,7 @@ describe('importToDefectDojo', () => {
         },
         {
           repoUrl: 'https://github.com/acme/web-portal.git',
-          projectName: 'Web Portal',
+          identity: { productName: 'Web Portal', engagementTag: 'web-portal-1' },
           scanId: 'scan-123',
           filePath: reportPath,
           scanType: 'Semgrep JSON Report',

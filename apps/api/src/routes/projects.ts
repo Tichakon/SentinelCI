@@ -9,6 +9,8 @@ import {
   projectMembers,
   projects,
   repoUrlMatchKey,
+  createExternalIdentity,
+  isSameRepository,
   scans,
   templates,
   type Database,
@@ -555,6 +557,10 @@ export async function registerProjectRoutes(
                 : existing.defaultTemplateId,
             defaultCredentialId: nextCredentialId,
             ignorePaths: nextIgnorePaths !== undefined ? nextIgnorePaths : existing.ignorePaths,
+            // Results of another repository must not close the findings of this one
+            ...(isSameRepository(nextRepoUrl, existing.repoUrl)
+              ? {}
+              : createExternalIdentity(parsed.data.name ?? existing.name, nextRepoUrl)),
             updatedAt: new Date(),
           })
           .where(eq(projects.id, existing.id))

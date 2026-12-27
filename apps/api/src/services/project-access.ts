@@ -2,11 +2,13 @@ import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, ne, notExists, 
 import {
   credentials,
   credentialShares,
+  createExternalIdentity,
   projectMembers,
   projects,
   projectScannerSecrets,
   scans,
   type Database,
+  type ExternalIdentity,
   type ProjectRole,
 } from '@scanner/db';
 import { isAdmin } from '../routes/auth.js';
@@ -102,14 +104,18 @@ export function visibleScans(db: Reader, user: User) {
 export async function insertOwnedProject(
   db: Database,
   userId: string,
-  values: Omit<typeof projects.$inferInsert, 'createdBy' | 'groupId'>,
+  values: Omit<typeof projects.$inferInsert, 'createdBy' | 'groupId' | keyof ExternalIdentity>,
   groupId: string | null = null,
 ) {
   return db.transaction(async (tx) => {
     const [created] = await tx
       .insert(projects)
-      .values({ ...values, createdBy: userId })
-      .onConflictDoNothing()
+      .values({
+        ...values,
+        ...createExternalIdentity(values.name, values.repoUrl),
+        createdBy: userId,
+      })
+      .onConflictDoNothing({ target: [projects.createdBy, projects.repoUrl] })
       .returning();
     if (!created) {
       return null;

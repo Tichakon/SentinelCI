@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   extractSonarQubeUrlFromLog,
   rewriteSonarQubeUrl,
-  toProjectSlug,
 } from './sonarqube.js';
 
 describe('extractSonarQubeUrlFromLog', () => {
@@ -81,15 +80,5 @@ describe('rewriteSonarQubeUrl', () => {
   it('returns null for invalid public URL or non-http(s) raw URL', () => {
     expect(rewriteSonarQubeUrl('data:text/html,hi', 'http://localhost:9000')).toBeNull();
     expect(rewriteSonarQubeUrl('http://sonarqube:9000/dashboard?id=demo', 'javascript:alert(1)')).toBeNull();
-  });
-});
-
-describe('toProjectSlug', () => {
-  it('converts project names into SonarQube-safe projectKey slugs', () => {
-    expect(toProjectSlug('mimi')).toBe('mimi');
-    expect(toProjectSlug('Payment Service (github.com/org/pay)')).toBe(
-      'payment-service-github.com-org-pay',
-    );
-    expect(toProjectSlug('   ')).toBe('project');
   });
 });

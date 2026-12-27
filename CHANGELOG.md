@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Deleting an account no longer deletes its projects; an admin appoints a new owner when none is left. Project groups are personal to each member (issue 045).
 
 ### Fixed
+- Projects no longer share a DefectDojo engagement or SonarQube key, which let one project's scan close the findings of another. Each project gets fixed names when it is created, independent of its display name; with a Default Product Name, engagements are separated per project. Adds `projects.defectdojo_product_name` and `projects.sonar_project_slug` (issue 046).
 - Members can scan with a YAML override. The YAML is stored with the scan instead of as a shared template, and "scan again" restores it (issue 041).
 - Scans work from a checkout folder of any name: the job network and workspace volume follow the Compose project name, without setting `JOB_NETWORK_NAME` / `WORKSPACE_VOLUME_NAME` (issue 012).
 - The DefectDojo credential test works for accounts that are not superusers, and tells a rejected token from missing permission (issue 019).
@@ -45,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Everyone must sign in again once.
 - After `drizzle-kit push`, run `bind-existing-secrets` once so existing projects keep their owner's scanner secrets (see `docs/DEPLOYMENT.md`). New projects start with none. Members who use SonarQube need their own `SONAR_TOKEN` credential or one shared by an admin.
 - Admins should claim any scanner secret marked as ownerless; until then no scan receives it.
+- After `drizzle-kit push`, review and then apply `assign-external-identity` once so existing projects continue in the DefectDojo product and SonarQube project they already use (see `docs/DEPLOYMENT.md`).
 
 ## [1.1.0] - 2026-12-22
 

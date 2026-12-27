@@ -12,6 +12,7 @@ import {
 import { getScanRole } from '../services/project-access.js';
 import { authenticate } from './auth.js';
 import {
+  extractDojoToken,
   extractEngagementId,
   fetchDefectDojoEngagementData,
   renderEngagementReportCsv,
@@ -95,29 +96,9 @@ export async function registerEngagementReportRoutes(
           .limit(1);
         if (cred) {
           try {
-            const decrypted = decryptSecret(
-              cred.encryptedPayload,
-              masterEncryptionKey,
-            ).trim();
-            let extracted = decrypted;
-            if (decrypted.startsWith('{')) {
-              try {
-                const parsed = JSON.parse(decrypted) as Record<string, unknown>;
-                const candidate =
-                  parsed.token ??
-                  parsed.apiToken ??
-                  parsed.api_token ??
-                  parsed.DEFECTDOJO_API_TOKEN ??
-                  parsed.pat ??
-                  parsed.password ??
-                  parsed.secret;
-                if (typeof candidate === 'string' && candidate.trim()) {
-                  extracted = candidate.trim();
-                }
-              } catch {
-                // Keep raw string if not valid JSON
-              }
-            }
+            const extracted = extractDojoToken(
+              decryptSecret(cred.encryptedPayload, masterEncryptionKey),
+            );
             if (extracted) {
               dojoToken = extracted;
             }

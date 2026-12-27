@@ -2,7 +2,9 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import jwt from '@fastify/jwt';
 import { credentials, projectMembers, projects, scans, users, type Database } from '@scanner/db';
 import { createTestDb } from '@scanner/db/testing';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { ensureProjectForRepo } from '../services/project-resolver.js';
 import { registerProjectRoutes } from './projects.js';
 
 const REPO = 'https://github.com/example/my-security-app';
@@ -81,6 +83,55 @@ describe('project routes', () => {
     expect(again.statusCode).toBe(409);
     const bulk = await call(memberToken, 'POST', '/api/projects/bulk-import', { repos: [{ repoUrl: REPO }] });
     expect(bulk.json()).toMatchObject({ created: [], skipped: [{ reason: 'already_exists' }] });
+  });
+
+  it('gives every new project its own DefectDojo and SonarQube identity', async () => {
+    const other = await addUser('other', 'member');
+    await createProject(memberToken);
+    await createProject(other.token);
+    await call(memberToken, 'POST', '/api/projects/bulk-import', {
+      repos: [
+        { repoUrl: 'https://github.com/a/api', name: 'ระบบจ่ายเงิน' },
+        { repoUrl: 'https://github.com/b/api', name: 'ระบบคลังสินค้า' },
+      ],
+    });
+    await ensureProjectForRepo(db, memberId, { repoUrl: 'https://github.com/c/api', branch: 'main', credentialId: null });
+    const rows = await db.select().from(projects);
+    expect(rows).toHaveLength(5);
+    expect(rows.every((r) => r.defectdojoProductName && r.sonarProjectSlug)).toBe(true);
+    expect(new Set(rows.map((r) => r.defectdojoProductName)).size).toBe(5);
+    expect(new Set(rows.map((r) => r.sonarProjectSlug)).size).toBe(5);
+  });
+
+  it('keeps the identity on rename and protocol change, and replaces it for another repository', async () => {
+    const id = await createProject(memberToken);
+    const identity = async () => {
+      const [row] = await db.select().from(projects).where(eq(projects.id, id));
+      return [row!.defectdojoProductName, row!.sonarProjectSlug];
+    };
+    const before = await identity();
+    const patch = async (body: object) =>
+      expect((await call(memberToken, 'PATCH', `/api/projects/${id}`, body)).statusCode).toBe(200);
+    await patch({ name: 'renamed' });
+    await patch({ repoUrl: REPO.replace('https://', 'ssh://git@') });
+    await call(memberToken, 'POST', '/api/projects', { name: 'renamed', repoUrl: 'https://github.com/x/y' });
+    await call(memberToken, 'GET', '/api/projects');
+    expect(await identity()).toEqual(before);
+
+    await patch({ repoUrl: 'https://github.com/example/another' });
+    const after = await identity();
+    expect(after[0]).toMatch(/^renamed \(github\.com\/example\/another\) #/);
+    expect(after[1]).not.toBe(before[1]);
+  });
+
+  it('starts a new identity when a deleted project is created again', async () => {
+    const id = await createProject(memberToken);
+    const [before] = await db.select().from(projects);
+    await call(memberToken, 'DELETE', `/api/projects/${id}`);
+    await createProject(memberToken);
+    const [after] = await db.select().from(projects);
+    expect(after!.defectdojoProductName).not.toBe(before!.defectdojoProductName);
+    expect(after!.sonarProjectSlug).not.toBe(before!.sonarProjectSlug);
   });
 
   it('blocks member from attaching another user credential on create, update, or bulk-import', async () => {

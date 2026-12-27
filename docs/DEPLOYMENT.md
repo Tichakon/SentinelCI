@@ -203,6 +203,20 @@ docker compose restart api worker
 
 **เวอร์ชันที่มีสมาชิกโปรเจกต์ (045):** หลัง `drizzle-kit push` ระบบจะบันทึกผู้สร้างของแต่ละโปรเจกต์เดิมเป็นเจ้าของให้เองครั้งเดียว ดู log ของ `api` หรือ `worker` ว่ามีข้อความ `Recorded the owner of ... existing project(s)` ระหว่างที่ยังไม่ได้ push หน้าโปรเจกต์และหน้าสแกนจะใช้งานไม่ได้ ให้สำรองฐานข้อมูลก่อนอัปเดตตามหัวข้อ 10
 
+**เวอร์ชันที่เก็บชื่อ DefectDojo/SonarQube ไว้กับโปรเจกต์ (046):** หลัง `drizzle-kit push` ให้รันคำสั่งนี้ครั้งเดียว เพื่อให้โปรเจกต์เดิมใช้ product และ key ที่เคยใช้จริงต่อ คำสั่งแรกแสดงแผนอย่างเดียว ไม่แก้ข้อมูล
+
+```bash
+docker compose exec -T -w /app/apps/api api npx tsx src/scripts/assign-external-identity.ts
+docker compose exec -T -w /app/apps/api api npx tsx src/scripts/assign-external-identity.ts --apply
+```
+
+- `keeps` แปลว่าใช้ชื่อเดิมต่อ ประวัติไม่ขาด
+- `NEW NAME` แปลว่าชื่อเดิมถูกหลายโปรเจกต์ใช้ร่วมกัน โปรเจกต์ที่สแกนสำเร็จล่าสุดได้ชื่อเดิม ที่เหลือเริ่มชื่อใหม่ ถ้าต้องการให้โปรเจกต์อื่นได้ชื่อเดิม ให้เพิ่ม `--keep=<project id>` ทั้งตอนดูแผนและตอน `--apply`
+- สถานะที่ตั้งเอง เช่น False Positive หรือ Risk Accepted จะไม่ย้ายไปยังชื่อใหม่ ให้สำรองฐานข้อมูล DefectDojo และ SonarQube ก่อน และดูแผนให้ครบก่อนใส่ `--apply`
+- ถ้าตั้ง **Default Product Name** ไว้ ทุกโปรเจกต์จะเริ่ม Engagement ใหม่ ช่องโหว่ใน Engagement เดิมจะค้างเป็น Active จนกว่า Admin จะปิดเอง
+- คำสั่งนี้ไม่ลบหรือเปลี่ยนชื่ออะไรใน DefectDojo และ SonarQube และรันซ้ำได้
+- โปรเจกต์ที่ยังไม่ได้รันคำสั่งนี้ใช้ชื่อแบบเดิมไปก่อน ซึ่งยังชนกันได้ `worker` จะเตือนใน log ว่า `has no DefectDojo/SonarQube identity yet`
+
 ถ้าเปลี่ยน `NEXT_PUBLIC_API_URL` ให้ build `web` ใหม่ด้วยเสมอ (ดูหัวข้อ 8)
 
 ---

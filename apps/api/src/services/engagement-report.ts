@@ -51,6 +51,30 @@ const MAX_FINDINGS = 2000;
 const PAGE_SIZE = 100;
 const SEVERITY_ORDER = ['Critical', 'High', 'Medium', 'Low', 'Info'] as const;
 
+/** API token from a decrypted credential, stored either as plain text or as a JSON object. */
+export function extractDojoToken(plaintext: string): string {
+  const decrypted = plaintext.trim();
+  if (decrypted.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(decrypted) as Record<string, unknown>;
+      const candidate =
+        parsed.token ??
+        parsed.apiToken ??
+        parsed.api_token ??
+        parsed.DEFECTDOJO_API_TOKEN ??
+        parsed.pat ??
+        parsed.password ??
+        parsed.secret;
+      if (typeof candidate === 'string' && candidate.trim()) {
+        return candidate.trim();
+      }
+    } catch {
+      // Keep raw string if not valid JSON
+    }
+  }
+  return decrypted;
+}
+
 export function extractEngagementId(url: string | null | undefined): number | null {
   if (!url) return null;
   try {

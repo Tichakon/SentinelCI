@@ -7,7 +7,7 @@ import {
 } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { Worker, type Job } from 'bullmq';
-import { and, eq, ne } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { Redis } from 'ioredis';
 import {
   createDb,
@@ -35,8 +35,6 @@ import { analyzeWorkspaceReadiness } from './readiness-scan.js';
 import { safeGitClone } from './clone.js';
 import { loadConfig, type WorkerConfig } from './config.js';
 import {
-  buildDefectDojoProjectLabel,
-  deriveProductName,
   importToDefectDojo,
 } from './defectdojo.js';
 import { formatBytes, runWorkerDiskCleanup } from './disk-cleanup.js';
@@ -60,7 +58,8 @@ import {
 } from './lifecycle.js';
 import { loadPipelineYaml } from './pipeline-source.js';
 import { describeScanSecrets, extractTokenFromPayload, resolveScanSecrets } from './scan-secrets.js';
-import { extractSonarQubeUrlFromLog, toProjectSlug } from './sonarqube.js';
+import { resolveRetryIdentity, resolveScanIdentity, type DojoIdentity } from './scan-identity.js';
+import { extractSonarQubeUrlFromLog } from './sonarqube.js';
 import {
   planTrivyJob,
   TRIVY_DB_UPDATE_SCRIPT,
@@ -88,7 +87,8 @@ interface ScanJobPayload {
 interface DojoManifest {
   scanId: string;
   repoUrl: string;
-  projectName?: string;
+  /** Missing in manifests written before issue 046. */
+  identity?: DojoIdentity;
   branch: string;
   commitSha?: string;
   items: DojoImportItem[];
@@ -147,38 +147,12 @@ async function resolveDefectDojoToken(
   }
 }
 
-async function resolveProjectName(
-  db: Database,
-  projectId: string | null | undefined,
-): Promise<string | undefined> {
-  if (!projectId) {
-    return undefined;
-  }
-  const [project] = await db
-    .select({ name: projects.name, repoUrl: projects.repoUrl })
-    .from(projects)
-    .where(eq(projects.id, projectId))
-    .limit(1);
-  if (!project?.name?.trim()) {
-    return undefined;
-  }
-
-  // Another project with the same name but a different repo would merge into one DefectDojo product.
-  const [clash] = await db
-    .select({ id: projects.id })
-    .from(projects)
-    .where(and(eq(projects.name, project.name), ne(projects.repoUrl, project.repoUrl)))
-    .limit(1);
-
-  return buildDefectDojoProjectLabel(project.name, project.repoUrl, Boolean(clash));
-}
-
 async function syncItemsToDefectDojo(
   db: Database,
   dojoConfig: DefectDojoConfig,
   vaultMasterKey: string,
   defectdojoPublicUrl: string,
-  manifest: DojoManifest,
+  manifest: DojoManifest & { identity: DojoIdentity },
   redisPub: Redis,
 ): Promise<string | undefined> {
   if (!dojoConfig.enabled || !dojoConfig.url || manifest.items.length === 0) {
@@ -208,7 +182,7 @@ async function syncItemsToDefectDojo(
       },
       {
         repoUrl: manifest.repoUrl,
-        projectName: manifest.projectName,
+        identity: manifest.identity,
         scanId: manifest.scanId,
         filePath: item.filePath,
         scanType: item.scanType,
@@ -336,6 +310,14 @@ async function handleRunScan(
       dojoCredentialId: policyRow?.defectdojoConfig?.credentialId,
     });
     secretsToMask = resolvedSecrets.secretsToMask;
+
+    // Resolved once, so every job and the upload use the same names even if the project is edited
+    const identity = await resolveScanIdentity(db, scan);
+    if (!identity.stored) {
+      console.warn(
+        `[worker] Project ${scan.projectId} has no DefectDojo/SonarQube identity yet and may share one with another project. Run assign-external-identity (docs/DEPLOYMENT.md).`,
+      );
+    }
 
     await mkdir(config.workspacesDir, { recursive: true });
     workspaceDir = await mkdtemp(
@@ -489,9 +471,6 @@ async function handleRunScan(
         status: 'running',
       });
 
-      const resolvedProjectName =
-        (await resolveProjectName(db, scan.projectId)) ??
-        deriveProductName(scan.repoUrl);
       const mergedEnv: Record<string, string> = {
         ...resolvedSecrets.scannerEnv,
         ...pipeline.variables,
@@ -499,8 +478,8 @@ async function handleRunScan(
         CI: 'true',
         CI_COMMIT_SHA: commitSha,
         CI_COMMIT_BRANCH: scan.branch,
-        CI_PROJECT_NAME: resolvedProjectName,
-        CI_PROJECT_PATH_SLUG: toProjectSlug(resolvedProjectName),
+        CI_PROJECT_NAME: identity.displayName,
+        CI_PROJECT_PATH_SLUG: identity.projectSlug,
         CI_JOB_NAME: parsedJob.name,
         CI_JOB_STAGE: parsedJob.stage,
       };
@@ -667,11 +646,10 @@ async function handleRunScan(
 
     await insertScanFindingsInBatches(db, scanId, extracted.findings);
 
-    const projectName = await resolveProjectName(db, scan.projectId);
-    const manifest: DojoManifest = {
+    const manifest = {
       scanId,
       repoUrl: scan.repoUrl,
-      projectName,
+      identity: { productName: identity.productName, engagementTag: identity.engagementTag },
       branch: scan.branch,
       commitSha,
       items: extracted.dojoItems,
@@ -798,10 +776,8 @@ async function handleRetryDojo(
 
   const manifestPath = join(config.artifactsDir, scanId, DOJO_MANIFEST_FILENAME);
   const rawManifest = await readFile(manifestPath, 'utf8');
-  const manifest = JSON.parse(rawManifest) as DojoManifest;
-  if (!manifest.projectName && scan.projectId) {
-    manifest.projectName = await resolveProjectName(db, scan.projectId);
-  }
+  const saved = JSON.parse(rawManifest) as DojoManifest;
+  const manifest = { ...saved, identity: await resolveRetryIdentity(db, scan, saved.identity) };
 
   const engagementUrl = await syncItemsToDefectDojo(
     db,

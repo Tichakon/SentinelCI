@@ -18,6 +18,14 @@ export type {
   RawCredentialPayload,
 } from './credential-payload.js';
 export { backfillProjectOwners, keepBackfillingProjectOwners } from './project-owners.js';
+export {
+  buildDefectDojoProjectLabel,
+  createExternalIdentity,
+  deriveProductName,
+  isSameRepository,
+  toProjectSlug,
+} from './external-identity.js';
+export type { ExternalIdentity } from './external-identity.js';
 export { createDb } from './client.js';
 export type { Database } from './client.js';
 export { normalizeRepoUrl, repoUrlMatchKey, extractProjectNameFromUrl } from './repo-url.js';

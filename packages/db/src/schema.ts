@@ -143,12 +143,20 @@ export const projects = pgTable(
     }),
     // Repo paths skipped at clone time (sparse-checkout); default for new scans of this project
     ignorePaths: jsonb('ignore_paths').$type<string[]>(),
+    // Names used in DefectDojo and SonarQube, fixed at creation and independent of `name`.
+    // Null = created before these columns existed; see the assign-external-identity script
+    defectdojoProductName: text('defectdojo_product_name'),
+    sonarProjectSlug: text('sonar_project_slug'),
     // Always a current owner or null; access is decided by project_members, never by this column
     createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [uniqueIndex('projects_user_repo_url_uidx').on(table.createdBy, table.repoUrl)],
+  (table) => [
+    uniqueIndex('projects_user_repo_url_uidx').on(table.createdBy, table.repoUrl),
+    uniqueIndex('projects_defectdojo_product_name_uidx').on(table.defectdojoProductName),
+    uniqueIndex('projects_sonar_project_slug_uidx').on(table.sonarProjectSlug),
+  ],
 );
 
 /** Who may use a project. Admins can use every project without a row here. */
