@@ -171,6 +171,15 @@ async function untilAborted(work: Promise<void>, signal?: AbortSignal): Promise<
   }
 }
 
+/**
+ * Settings that choose another source, or ask for a download. Sharing would silently ignore them,
+ * or fail because Trivy rejects the combination.
+ */
+const OWN_SOURCE_SETTINGS =
+  /\bTRIVY_(?:CACHE_DIR|DB_REPOSITORY|(?:CHECKS|POLICY)_BUNDLE_REPOSITORY|DOWNLOAD_DB_ONLY)=|--(?:db-repository|(?:checks|policy)-bundle-repository|download-db-only)\b/;
+const FORCED_UPDATE_SETTINGS =
+  /(?:\bTRIVY_SKIP_(?:DB|CHECK|POLICY)_UPDATE|--skip-(?:db|check|policy)-update)=["']?(?:false|0)\b/i;
+
 /** Whether a job runs the official Trivy image and leaves the choice of database to us. */
 export function usesSharedTrivyDb(job: {
   image: string;
@@ -180,11 +189,14 @@ export function usesSharedTrivyDb(job: {
   if (!/^(?:docker\.io\/)?aquasec\/trivy(?:[:@]|$)/.test(job.image)) {
     return false;
   }
-  if (job.env.TRIVY_CACHE_DIR || job.env.TRIVY_DB_REPOSITORY) {
-    return false;
-  }
   const script = job.commands.join('\n');
-  if (/--(?:db-repository|download-db-only)\b/.test(script)) {
+  const settings = [
+    ...Object.entries(job.env)
+      .filter(([, value]) => value)
+      .map(([name, value]) => `${name}=${value}`),
+    script,
+  ];
+  if (settings.some((text) => OWN_SOURCE_SETTINGS.test(text) || FORCED_UPDATE_SETTINGS.test(text))) {
     return false;
   }
   const cacheDirs = [...script.matchAll(/--cache-dir[=\s]+(\S+)/g)].map((match) =>

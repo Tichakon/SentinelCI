@@ -157,6 +157,44 @@ describe('usesSharedTrivyDb', () => {
   });
 });
 
+describe('usesSharedTrivyDb with settings the shared database would override', () => {
+  const image = 'aquasec/trivy:latest';
+  const scan = 'trivy fs --cache-dir /workspace/.trivy-cache .';
+  const viaVariables = (env: Record<string, string>) =>
+    usesSharedTrivyDb({ image, commands: [scan], env });
+  const viaScript = (line: string) =>
+    usesSharedTrivyDb({ image, commands: [line, scan], env: {} });
+
+  it.each([
+    ['TRIVY_CHECKS_BUNDLE_REPOSITORY', 'registry.local/checks'],
+    ['TRIVY_POLICY_BUNDLE_REPOSITORY', 'registry.local/checks'],
+    ['TRIVY_DB_REPOSITORY', 'registry.local/db'],
+    ['TRIVY_DOWNLOAD_DB_ONLY', 'true'],
+    ['TRIVY_SKIP_DB_UPDATE', 'false'],
+    ['TRIVY_SKIP_CHECK_UPDATE', 'false'],
+  ])('lets the job use its own database for %s=%s', (name, value) => {
+    expect(viaVariables({ [name]: value })).toBe(false);
+    expect(viaScript(`export ${name}=${value}`)).toBe(false);
+    expect(viaScript(`export ${name}="${value}"`)).toBe(false);
+  });
+
+  it.each([
+    '--checks-bundle-repository registry.local/checks',
+    '--policy-bundle-repository=registry.local/checks',
+    '--skip-db-update=false',
+    '--skip-check-update=false',
+  ])('lets the job use its own database for %s', (flag) => {
+    expect(viaScript(`trivy fs ${flag} .`)).toBe(false);
+  });
+
+  it('still shares the database when nothing conflicts', () => {
+    expect(viaVariables({ TRIVY_SKIP_DB_UPDATE: 'true', TRIVY_DB: 'x' })).toBe(true);
+    expect(viaVariables({ TRIVY_SEVERITY: 'HIGH', TRIVY_JAVA_DB_REPOSITORY: 'r' })).toBe(true);
+    expect(viaScript('trivy fs --skip-db-update .')).toBe(true);
+    expect(viaScript('export TRIVY_SKIP_DB_UPDATE=true')).toBe(true);
+  });
+});
+
 describe('planTrivyJob', () => {
   it('links the shared database into the cache directory and skips downloads', () => {
     const plan = planTrivyJob({ subpath: 'db-1', downloadedAt: START, stale: false });
