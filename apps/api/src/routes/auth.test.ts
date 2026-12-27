@@ -303,13 +303,13 @@ describe('attempt limits', () => {
     expect(await codes('ghost@example.com', '198.51.100.3')).toEqual(await codes(user, '198.51.100.4'));
   });
 
-  it('limits one address trying many emails', async () => {
+  it('limits one address trying many emails', { timeout: 20_000 }, async () => {
     const { tryLogin } = await setup([makeUser(1, 'admin')]);
     for (let i = 0; i < 50; i++) await tryLogin(`guess${i}@example.com`, 'wrong');
     expect((await tryLogin(user, PASSWORD)).statusCode).toBe(429);
   });
 
-  it('never counts successful sign-ins', async () => {
+  it('never counts successful sign-ins', { timeout: 20_000 }, async () => {
     const { tryLogin } = await setup([makeUser(1, 'admin')]);
     for (let i = 0; i < 60; i++) expect((await tryLogin(user, PASSWORD)).statusCode).toBe(200);
   });

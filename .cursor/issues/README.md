@@ -24,6 +24,7 @@
 ## เสร็จแล้ว (Done)
 | ข้อ | หัวข้อ | หมายเหตุ |
 |---|---|---|
+| [039](./done/039-self-hosted-monaco.md) | **P3 Security:** เสิร์ฟตัวแก้ไข YAML จากระบบเราเองแทน CDN | `monaco-local.ts` build รวมกับเว็บ และสลับ `dompurify` ที่ฝังใน Monaco ผ่าน `next.config.ts` |
 | [038](./done/038-dependency-upgrades.md) | **P2 Security:** อัปแพ็กเกจที่มีช่องโหว่ | `@fastify/jwt` 10, `drizzle-orm` 0.45, `next` 15.5.31, `vitest` 5 และ `overrides` ใน `package.json`; ทดสอบสแกนกับ DefectDojo/SonarQube จริงแล้ว |
 | [037](./done/037-auth-hardening.md) | **P1 Security:** จำกัดการลองรหัสผ่าน, session 7 วัน และไม่เริ่มระบบด้วยค่าลับเริ่มต้น | `attempt-limiter.ts` (Redis + สำรองในหน่วยความจำ), `TRUST_PROXY`, สคริปต์ `rotate-vault-key.ts`; ทดสอบสแกนกับ DefectDojo/SonarQube จริงแล้ว |
 | [035](./done/035-close-open-registration-and-scope-scanner-secrets.md) | **P0 Security:** ปิดการสมัครอิสระ + จำกัด `scanner_secret` ไม่ให้ฉีดข้ามผู้ใช้ (Phase A) | `ALLOW_REGISTRATION` ปิดเป็นค่าเริ่มต้น, จัดการผู้ใช้/เปลี่ยนรหัสผ่านใน `/settings`, ฉีด secret เฉพาะของเจ้าของสแกน (`apps/worker/src/scan-secrets.ts`), ตรวจ session กับฐานข้อมูล; ทดสอบกับ DefectDojo/SonarQube จริงแล้ว — Phase B แยกเป็น 036 |
