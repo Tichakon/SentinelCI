@@ -1,7 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   api,
   ApiError,
@@ -11,6 +11,7 @@ import {
   type CredentialRecord,
   type SystemPolicyRecord,
 } from '@/lib/api';
+import { timezoneOptions } from '@/lib/schedule-format';
 import { safeNextPath } from '@/lib/session';
 import { ChangePasswordForm } from '@/components/ChangePasswordForm';
 import { CredentialVaultSection } from '@/components/CredentialVaultSection';
@@ -42,7 +43,10 @@ export default function SettingsPage() {
   const [cpuLimit, setCpuLimit] = useState('2');
   const [memoryMb, setMemoryMb] = useState('2048');
   const [timeoutSeconds, setTimeoutSeconds] = useState('1800');
-  const [maxConcurrentScans, setMaxConcurrentScans] = useState('4');
+  const [maxConcurrentScans, setMaxConcurrentScans] = useState('');
+  const [workerLimit, setWorkerLimit] = useState<number | null>(null);
+  const [defaultTimezone, setDefaultTimezone] = useState('Asia/Bangkok');
+  const zones = useMemo(() => timezoneOptions(defaultTimezone), [defaultTimezone]);
 
   // External DefectDojo config
   const [dojoEnabled, setDojoEnabled] = useState(false);
@@ -75,7 +79,9 @@ export default function SettingsPage() {
           setCpuLimit(p.resourceLimits?.cpuLimit?.toString() ?? '2');
           setMemoryMb(p.resourceLimits?.memoryMb?.toString() ?? '2048');
           setTimeoutSeconds(p.resourceLimits?.timeoutSeconds?.toString() ?? '1800');
-          setMaxConcurrentScans(p.resourceLimits?.maxConcurrentScans?.toString() ?? '4');
+          setMaxConcurrentScans(p.resourceLimits?.maxConcurrentScans?.toString() ?? '');
+          setWorkerLimit(policyRes.limits.workerConcurrency);
+          setDefaultTimezone(p.defaultTimezone);
           setDojoEnabled(Boolean(p.defectdojoConfig?.enabled));
           setDojoUrl(p.defectdojoConfig?.url ?? '');
           setDojoProductName(p.defectdojoConfig?.productName ?? '');
@@ -215,6 +221,7 @@ export default function SettingsPage() {
           productName: dojoProductName.trim() || undefined,
           credentialId: resolvedDojoCredId,
         },
+        defaultTimezone,
       });
       setPolicy(res.policy);
       setNotice('System security policy & DefectDojo configuration updated.');
@@ -499,16 +506,50 @@ export default function SettingsPage() {
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs text-slate-300">Max Concurrent</label>
+                    <label htmlFor="max-concurrent" className="mb-1 block text-xs text-slate-300">
+                      Max Concurrent
+                    </label>
                     <input
+                      id="max-concurrent"
                       type="number"
                       min="1"
+                      placeholder={workerLimit?.toString()}
                       value={maxConcurrentScans}
                       onChange={(e) => setMaxConcurrentScans(e.target.value)}
                       className="w-full rounded-md border border-slate-700 bg-surface-950 px-3 py-1.5 font-mono text-xs text-white focus:border-cyan-500 focus:outline-none"
                     />
                   </div>
                 </div>
+                <p className="mt-2 text-[11px] text-slate-400">
+                  Max Concurrent คือจำนวนสแกนที่รันพร้อมกันทั้งระบบ มีผลภายในไม่กี่วินาทีและไม่กระทบสแกนที่กำลังรัน ถ้าคิวเต็มอยู่ การเพิ่มค่าจะมีผลเมื่อมีสแกนจบหนึ่งงาน
+                  {workerLimit !== null && ` เครื่องนี้รองรับสูงสุด ${workerLimit} (WORKER_CONCURRENCY)`}
+                </p>
+                {workerLimit !== null && Number(maxConcurrentScans) > workerLimit && (
+                  <p className="mt-1 text-[11px] text-amber-200">
+                    ค่านี้เกินที่เครื่องรองรับ ระบบจะใช้ {workerLimit}
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label htmlFor="default-timezone" className="mb-1 block text-xs text-slate-300">
+                  เขตเวลาเริ่มต้นของการตั้งเวลาสแกน
+                </label>
+                <select
+                  id="default-timezone"
+                  value={defaultTimezone}
+                  onChange={(e) => setDefaultTimezone(e.target.value)}
+                  className="w-full max-w-xs rounded-md border border-slate-700 bg-surface-950 px-3 py-1.5 text-xs text-white focus:border-cyan-500 focus:outline-none"
+                >
+                  {zones.map((z) => (
+                    <option key={z} value={z}>
+                      {z}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1 text-[11px] text-slate-400">
+                  ใช้กับตารางเวลาที่สร้างใหม่ ตารางที่มีอยู่แล้วไม่เปลี่ยน
+                </p>
               </div>
 
               {/* External DefectDojo Config */}

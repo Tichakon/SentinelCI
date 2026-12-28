@@ -11,10 +11,11 @@ import {
   createDb,
   credentials,
   DEFAULT_DEV_VAULT_KEY,
+  notificationChannels,
   planVaultRotation,
   resolveVaultMasterKey,
 } from '@scanner/db';
-import { eq } from 'drizzle-orm';
+import { eq, isNotNull } from 'drizzle-orm';
 
 async function main(): Promise<void> {
   const databaseUrl = process.env.DATABASE_URL;
@@ -43,10 +44,30 @@ async function main(): Promise<void> {
           .set({ encryptedPayload: row.encryptedPayload })
           .where(eq(credentials.id, row.id));
       }
-      return result;
+      // Webhook addresses of notification channels use the same key
+      const channels = await tx
+        .select({ id: notificationChannels.id, encryptedPayload: notificationChannels.encryptedUrl })
+        .from(notificationChannels)
+        .where(isNotNull(notificationChannels.encryptedUrl))
+        .for('update');
+      const channelPlan = planVaultRotation(
+        channels.map((c) => ({ id: c.id, encryptedPayload: c.encryptedPayload! })),
+        oldKey,
+        newKey,
+      );
+      for (const row of channelPlan.updates) {
+        await tx
+          .update(notificationChannels)
+          .set({ encryptedUrl: row.encryptedPayload })
+          .where(eq(notificationChannels.id, row.id));
+      }
+      return {
+        updates: [...result.updates, ...channelPlan.updates],
+        alreadyRotated: result.alreadyRotated + channelPlan.alreadyRotated,
+      };
     });
     console.log(
-      `Done: ${plan.updates.length} credential(s) re-encrypted, ${plan.alreadyRotated} already used the new key.`,
+      `Done: ${plan.updates.length} credential(s) and webhook address(es) re-encrypted, ${plan.alreadyRotated} already used the new key.`,
     );
   } finally {
     await pool.end();

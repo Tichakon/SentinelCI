@@ -4,7 +4,6 @@ import type { FastifyInstance } from 'fastify';
 import { and, asc, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import {
-  credentials,
   projects,
   repoUrlMatchKey,
   scanFindings,
@@ -18,9 +17,11 @@ import {
   getScanRole,
   visibleScans,
 } from '../services/project-access.js';
-import { authenticate, canAccessOwnedResource } from './auth.js';
+import { authenticate } from './auth.js';
+import { canUseCredential, insertScan } from '../services/create-scan.js';
 import { validateGitUrl } from '../services/git-sync.js';
 import { ensureProjectForRepo } from '../services/project-resolver.js';
+import { compareWithPrevious } from '../services/scan-comparison.js';
 import { parseIgnorePaths } from '../services/ignore-paths.js';
 import type { QueueService } from '../services/queue.js';
 import { resolveCorsOrigin } from '../config.js';
@@ -102,12 +103,7 @@ export async function registerScanRoutes(
       }
 
       if (parsed.data.credentialId) {
-        const [cred] = await db
-          .select({ id: credentials.id, createdBy: credentials.createdBy })
-          .from(credentials)
-          .where(eq(credentials.id, parsed.data.credentialId))
-          .limit(1);
-        if (!cred || !canAccessOwnedResource(cred.createdBy, request.user)) {
+        if (!(await canUseCredential(db, parsed.data.credentialId, request.user))) {
           return reply.code(404).send({ error: 'Selected credential not found' });
         }
       }
@@ -161,20 +157,16 @@ export async function registerScanRoutes(
       const effectiveIgnorePaths =
         requestedIgnorePaths !== undefined ? requestedIgnorePaths : projectIgnorePaths;
 
-      const [created] = await db
-        .insert(scans)
-        .values({
-          projectId: resolvedProjectId,
-          repoUrl: safeRepoUrl,
-          branch: parsed.data.branch.trim(),
-          templateId: parsed.data.templateId ?? null,
-          yamlOverride: parsed.data.yamlOverride ?? null,
-          credentialId: parsed.data.credentialId ?? null,
-          ignorePaths: effectiveIgnorePaths,
-          status: 'queued',
-          createdBy: request.user.id,
-        })
-        .returning();
+      const created = await insertScan(db, {
+        projectId: resolvedProjectId,
+        repoUrl: safeRepoUrl,
+        branch: parsed.data.branch.trim(),
+        templateId: parsed.data.templateId ?? null,
+        yamlOverride: parsed.data.yamlOverride ?? null,
+        credentialId: parsed.data.credentialId ?? null,
+        ignorePaths: effectiveIgnorePaths,
+        createdBy: request.user.id,
+      });
 
       await queueService.enqueueScan(created.id);
 
@@ -232,6 +224,30 @@ export async function registerScanRoutes(
         findings,
         viewer: { role, startedByViewer: scan.createdBy === request.user.id },
       });
+    },
+  );
+
+  app.get(
+    '/api/scans/:id/comparison',
+    { preHandler: authenticate },
+    async (request, reply) => {
+      const params = idParamSchema.safeParse(request.params);
+      if (!params.success) {
+        return reply.code(400).send({ error: 'Invalid scan ID' });
+      }
+      const [scan] = await db.select().from(scans).where(eq(scans.id, params.data.id)).limit(1);
+      const role = scan ? await getScanRole(db, scan, request.user) : null;
+      const denied = denyRole(role, 'viewer', 'Scan not found');
+      if (denied || !scan) {
+        return reply.code(denied?.code ?? 404).send(denied?.body ?? { error: 'Scan not found' });
+      }
+      const comparison = await compareWithPrevious(db, scan);
+      if (!comparison) {
+        return reply.send({ comparison: null });
+      }
+      // The new findings are already on the page; their status is in `statuses`
+      const { added: _added, ...rest } = comparison;
+      return reply.send({ comparison: rest });
     },
   );
 

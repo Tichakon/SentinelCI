@@ -1,8 +1,9 @@
 import type { FastifyInstance } from 'fastify';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { systemPolicies, type Database } from '@scanner/db';
+import { DEFAULT_TIMEZONE, systemPolicies, type Database } from '@scanner/db';
 import { requireAdmin } from './auth.js';
+import { timezoneSchema } from './scan-schedules.js';
 import {
   syncEgressAllowlistFile,
   validateEgressAllowlist,
@@ -35,6 +36,7 @@ export async function syncEgressAllowlistFromDb(
 }
 
 export const updatePolicySchema = z.object({
+  defaultTimezone: timezoneSchema.optional(),
   imageAllowlist: z.array(z.string().min(1).max(512)).max(1000).optional(),
   egressAllowlist: z.array(z.string().min(1).max(512)).max(1000).optional(),
   resourceLimits: z
@@ -59,7 +61,11 @@ export async function registerSettingsRoutes(
   app: FastifyInstance,
   db: Database,
   egressAllowlistFile = '',
+  workerConcurrency: number | null = null,
 ): Promise<void> {
+  // The machine's own limit: a higher Max Concurrent has no effect
+  const limits = { workerConcurrency };
+
   app.get(
     '/api/settings/policy',
     { preHandler: requireAdmin },
@@ -78,11 +84,13 @@ export async function registerSettingsRoutes(
             egressAllowlist: [],
             resourceLimits: {},
             defectdojoConfig: {},
+            defaultTimezone: DEFAULT_TIMEZONE,
           },
+          limits,
         });
       }
 
-      return reply.send({ policy });
+      return reply.send({ policy, limits });
     },
   );
 
@@ -124,6 +132,8 @@ export async function registerSettingsRoutes(
         resourceLimits: parsed.data.resourceLimits ?? existing?.resourceLimits ?? {},
         defectdojoConfig:
           parsed.data.defectdojoConfig ?? existing?.defectdojoConfig ?? {},
+        defaultTimezone:
+          parsed.data.defaultTimezone ?? existing?.defaultTimezone ?? DEFAULT_TIMEZONE,
         updatedAt: new Date(),
       };
 
@@ -157,7 +167,7 @@ export async function registerSettingsRoutes(
         }
       }
 
-      return reply.send({ policy: savedPolicy });
+      return reply.send({ policy: savedPolicy, limits });
     },
   );
 }

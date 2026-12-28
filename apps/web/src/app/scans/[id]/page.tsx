@@ -10,6 +10,7 @@ import {
   fetchScanArtifactBlob,
   subscribeScanLogStream,
   type ScanArtifactRecord,
+  type ScanComparison,
   type ScanFindingRecord,
   type ScanJobRecord,
   type ScanRecord,
@@ -17,6 +18,7 @@ import {
 import { canScan } from '@/lib/project-roles';
 import { EolStatusCard } from '@/components/EolStatusCard';
 import { ReadinessCard } from '@/components/ReadinessCard';
+import { ScanComparisonCard, type FindingView } from '@/components/ScanComparisonCard';
 import { formatLogEvent } from '@/lib/log-stream-format';
 import { groupJobsByStage, type StageAggregateStatus } from '@/lib/pipeline-stages';
 
@@ -126,6 +128,9 @@ export default function ScanDetailPage() {
   const [toolFilter, setToolFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
 
+  const [comparison, setComparison] = useState<ScanComparison | null | undefined>(undefined);
+  const [findingView, setFindingView] = useState<FindingView>('all');
+
   const [mayScan, setMayScan] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [retryingDojo, setRetryingDojo] = useState(false);
@@ -214,6 +219,21 @@ export default function ScanDetailPage() {
     void fetchArtifacts(artifacts.length > 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scanId, scanStatus, settledJobsCount, fetchArtifacts]);
+
+  // Findings are complete only once the scan has ended
+  useEffect(() => {
+    if (!scanId || (scanStatus !== 'completed' && scanStatus !== 'failed')) return;
+    let ignore = false;
+    api
+      .getScanComparison(scanId)
+      .then((res) => {
+        if (!ignore) setComparison(res.comparison);
+      })
+      .catch(() => undefined); // The report stays usable without it
+    return () => {
+      ignore = true;
+    };
+  }, [scanId, scanStatus]);
 
   // Also refresh when switching to the Artifacts tab while a scan is still running
   useEffect(() => {
@@ -372,12 +392,22 @@ export default function ScanDetailPage() {
   }, [scan, findings]);
 
   const distinctTools = useMemo(() => {
-    return Array.from(new Set(findings.map((f) => f.tool))).sort();
-  }, [findings]);
+    const all = [...findings, ...(comparison?.fixed ?? [])];
+    return Array.from(new Set(all.map((f) => f.tool))).sort();
+  }, [findings, comparison]);
 
   const filteredFindings = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return findings.filter((f) => {
+    // Fixed findings exist only in the earlier scan
+    const source = findingView === 'fixed' ? (comparison?.fixed ?? []) : findings;
+    return source.filter((f) => {
+      if (
+        findingView !== 'all' &&
+        findingView !== 'fixed' &&
+        comparison?.statuses[f.id] !== findingView
+      ) {
+        return false;
+      }
       if (severityFilter !== 'all' && f.severity.toLowerCase() !== severityFilter) {
         return false;
       }
@@ -394,7 +424,7 @@ export default function ScanDetailPage() {
       }
       return true;
     });
-  }, [findings, severityFilter, toolFilter, searchQuery]);
+  }, [findings, comparison, findingView, severityFilter, toolFilter, searchQuery]);
 
   async function handleCancel() {
     if (!scan) return;
@@ -524,6 +554,7 @@ export default function ScanDetailPage() {
                 </span>
               )}
               <span>Created: {new Date(scan.createdAt).toLocaleString()}</span>
+              {scan.trigger === 'schedule' && <span>เริ่มโดยตารางเวลา</span>}
             </div>
           )}
         </div>
@@ -1042,6 +1073,14 @@ export default function ScanDetailPage() {
                 </div>
               </div>
 
+              {(scan?.status === 'completed' || scan?.status === 'failed') && scan.projectId && (
+                <ScanComparisonCard
+                  comparison={comparison}
+                  view={findingView}
+                  onViewChange={setFindingView}
+                />
+              )}
+
               {/* Filters */}
               <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-800 bg-surface-900 p-4">
                 <input
@@ -1075,13 +1114,27 @@ export default function ScanDetailPage() {
                     </option>
                   ))}
                 </select>
+                {comparison && (
+                  <select
+                    aria-label="กรองตามผลเทียบกับสแกนก่อนหน้า"
+                    value={findingView}
+                    onChange={(e) => setFindingView(e.target.value as FindingView)}
+                    className="rounded-md border border-slate-700 bg-surface-950 px-3 py-1.5 text-xs text-white focus:border-cyan-500 focus:outline-none"
+                  >
+                    <option value="all">ทุกสถานะ</option>
+                    <option value="new">ใหม่</option>
+                    <option value="existing">คงเดิม</option>
+                    <option value="fixed">แก้แล้ว</option>
+                    {comparison.counts.uncompared > 0 && <option value="uncompared">เทียบไม่ได้</option>}
+                  </select>
+                )}
               </div>
 
               {/* Filterable Findings Table */}
               <div className="overflow-hidden rounded-lg border border-slate-800 bg-surface-900">
                 {filteredFindings.length === 0 ? (
                   <div className="p-8 text-center text-sm text-slate-400">
-                    {findings.length === 0
+                    {findings.length === 0 && findingView !== 'fixed'
                       ? 'No findings recorded for this scan.'
                       : 'No findings match the current filters.'}
                   </div>
@@ -1107,6 +1160,13 @@ export default function ScanDetailPage() {
                               >
                                 {finding.severity}
                               </span>
+                              {findingView === 'fixed' ? (
+                                <div className="mt-1 whitespace-nowrap text-[11px] text-emerald-300">แก้แล้ว</div>
+                              ) : (
+                                comparison?.statuses[finding.id] === 'new' && (
+                                  <div className="mt-1 text-[11px] font-semibold text-rose-300">ใหม่</div>
+                                )
+                              )}
                             </td>
                             <td className="px-4 py-3 align-top font-mono text-slate-300">
                               {finding.tool}

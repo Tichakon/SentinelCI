@@ -110,6 +110,8 @@ export const newAccountSchema = z.object({
   password: z.string().min(8).max(MAX_PASSWORD_LENGTH),
 });
 
+export const newPasswordSchema = newAccountSchema.pick({ password: true });
+
 const changePasswordSchema = z.object({
   currentPassword: z.string().min(1).max(MAX_PASSWORD_LENGTH),
   newPassword: z.string().min(8).max(MAX_PASSWORD_LENGTH),
@@ -308,7 +310,14 @@ export async function registerAuthRoutes(
     const email = parsed.data.email.trim().toLowerCase();
     const address = ipBucket(request.ip);
     const addressKey = `login:${address}`;
-    const accountKey = `login:${address}:${createHash('sha256').update(email).digest('hex')}`;
+    const [user] = await db
+      .select()
+      .from(users)
+      .where(eq(users.email, email))
+      .limit(1);
+    const storedHash = user?.passwordHash ?? UNKNOWN_USER_HASH;
+    // Tied to the current password, so an admin reset also lifts the lock at every address
+    const accountKey = `login:${address}:${createHash('sha256').update(email).digest('hex')}:${passwordVersion(storedHash)}`;
     const allowed = await allowAttempt(request, reply, [
       { key: addressKey, limit: MAX_FAILURES_PER_ADDRESS, windowSec: ATTEMPT_WINDOW_SEC },
       { key: accountKey, limit: MAX_FAILURES_PER_ACCOUNT, windowSec: ATTEMPT_WINDOW_SEC },
@@ -317,16 +326,7 @@ export async function registerAuthRoutes(
       return reply;
     }
 
-    const [user] = await db
-      .select()
-      .from(users)
-      .where(eq(users.email, email))
-      .limit(1);
-
-    const matches = await verifyPassword(
-      parsed.data.password,
-      user?.passwordHash ?? UNKNOWN_USER_HASH,
-    );
+    const matches = await verifyPassword(parsed.data.password, storedHash);
     if (!user || !matches) {
       return reply.code(401).send({ error: 'Invalid email or password' });
     }

@@ -122,6 +122,7 @@ export function parseSarifObject(sarif: SarifLog): ParsedReportSummary {
   }
 
   const findings: NormalizedFinding[] = [];
+  const tools = new Set<string>();
   let primaryTool = 'SARIF';
 
   for (const run of sarif.runs) {
@@ -145,6 +146,7 @@ export function parseSarifObject(sarif: SarifLog): ParsedReportSummary {
     if (!Array.isArray(run?.results)) {
       continue;
     }
+    tools.add(driverName);
 
     for (const result of run.results) {
       if (!result || typeof result !== 'object') {
@@ -201,6 +203,7 @@ export function parseSarifObject(sarif: SarifLog): ParsedReportSummary {
   return {
     defectDojoScanType: 'SARIF',
     tool: primaryTool,
+    tools: [...tools],
     counts: computeSeverityCounts(findings),
     findings,
   };

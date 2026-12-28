@@ -5,6 +5,8 @@
 > **Documentation in Thai:**
 > - **User Guide:** [`apps/web/content/USER_GUIDE.md`](./apps/web/content/USER_GUIDE.md) (rendered live in the web app at `/guide`)
 > - **Deployment Guide:** [`docs/DEPLOYMENT.md`](./docs/DEPLOYMENT.md)
+> - **User Matrix:** [`docs/USER_MATRIX.md`](./docs/USER_MATRIX.md)
+> - **Requirement Spec:** [`docs/REQUIREMENTS.md`](./docs/REQUIREMENTS.md)
 
 ---
 
@@ -30,6 +32,8 @@
 - **Encrypted Credentials Vault (`packages/db`)**
   - Stores Git PATs, SSH keys, DefectDojo tokens, and scanner secrets encrypted at rest with **AES-256-GCM** (`VAULT_MASTER_KEY`).
   - Supports credential rotation, connection testing, usage checks, and expiration metadata.
+- **Schedules, Comparison & Notifications**
+  - Daily or weekly scans per project, comparison with the previous scan, and messages by webhook, Microsoft Teams or email.
 - **DefectDojo & SonarQube Integrations**
   - Automatically imports scan reports into DefectDojo (`/api/v2/import-scan/`) and exports Engagement Reports in **HTML**, **PDF**, and **CSV**.
   - Optional local Docker Compose profiles (`dev-dojo` and `dev-sonar`) for end-to-end testing on a single machine.

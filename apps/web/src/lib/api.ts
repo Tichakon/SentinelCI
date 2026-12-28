@@ -145,6 +145,7 @@ export interface ScanRecord {
   readinessReportJson?: ScanReadinessReport | null;
   defectdojoEngagementUrl: string | null;
   sonarqubeUrl: string | null;
+  trigger?: 'manual' | 'schedule';
   errorMessage: string | null;
   startedAt: string | null;
   finishedAt: string | null;
@@ -275,7 +276,93 @@ export interface SystemPolicyRecord {
   egressAllowlist: string[];
   resourceLimits: ResourceLimitsConfig;
   defectdojoConfig: DefectDojoConfig;
+  defaultTimezone: string;
   updatedAt?: string;
+}
+
+export interface PolicyResponse {
+  policy: SystemPolicyRecord;
+  /** Null when the server does not say how many scans the machine may run at once. */
+  limits: { workerConcurrency: number | null };
+}
+
+export interface ScanComparison {
+  baseline: { id: string; createdAt: string; commitSha: string | null };
+  counts: { new: number; existing: number; fixed: number; uncompared: number };
+  statuses: Record<string, 'new' | 'existing' | 'uncompared'>;
+  fixed: ScanFindingRecord[];
+  missingTools: Array<{ tool: string }>;
+  olderTools: Array<{ tool: string; scanId: string }>;
+  warnings: Array<'pipeline_changed' | 'ignore_paths_changed'>;
+}
+
+export type SchedulePausedReason =
+  | 'user_missing'
+  | 'no_access'
+  | 'repo_changed'
+  | 'credential_unusable'
+  | 'template_missing';
+
+export interface ScheduleInput {
+  branch: string;
+  templateId: string | null;
+  credentialId: string | null;
+  frequency: 'daily' | 'weekly';
+  /** 0 = Sunday */
+  weekday: number | null;
+  timeOfDay: string;
+  timezone: string;
+}
+
+export interface ScanSchedule extends ScheduleInput {
+  id: string;
+  templateName: string | null;
+  usesTemplate: boolean;
+  usesCredential: boolean;
+  enabled: boolean;
+  pausedReason: SchedulePausedReason | null;
+  nextRunAt: string | null;
+  responsibleEmail: string | null;
+  lastScan: { id: string; status: string; createdAt: string } | null;
+}
+
+export interface SchedulesResponse {
+  schedules: ScanSchedule[];
+  defaultTimezone: string;
+}
+
+export type NotificationChannelType = 'webhook' | 'teams' | 'email';
+export type NotificationEventName = 'scan_failed' | 'new_critical_high' | 'scan_completed';
+
+export interface NotificationChannel {
+  id: string;
+  type: NotificationChannelType;
+  name: string;
+  urlHost: string | null;
+  recipientCount: number;
+  /** Null unless the reader may manage the channels. */
+  recipients: string[] | null;
+  events: NotificationEventName[];
+  enabled: boolean;
+  lastDelivery: {
+    status: 'pending' | 'sent' | 'failed';
+    error: string | null;
+    at: string;
+    test: boolean;
+  } | null;
+}
+
+export interface NotificationChannelsResponse {
+  emailAvailable: boolean;
+  channels: NotificationChannel[];
+}
+
+export interface NotificationChannelInput {
+  name: string;
+  events: NotificationEventName[];
+  enabled: boolean;
+  url?: string;
+  recipients?: string[];
 }
 
 export interface TemplateValidationJob {
@@ -641,6 +728,12 @@ export const api = {
       body: JSON.stringify({ email, password }),
     });
   },
+  resetUserPassword(id: string, password: string) {
+    return apiFetch<void>(`/api/users/${encodeURIComponent(id)}/reset-password`, {
+      method: 'POST',
+      body: JSON.stringify({ password }),
+    });
+  },
   deleteUser(id: string) {
     return apiFetch<void>(`/api/users/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },
@@ -648,6 +741,11 @@ export const api = {
   // Scans
   listScans() {
     return apiFetch<{ scans: ScanRecord[] }>('/api/scans');
+  },
+  getScanComparison(id: string) {
+    return apiFetch<{ comparison: ScanComparison | null }>(
+      `/api/scans/${encodeURIComponent(id)}/comparison`,
+    );
   },
   getScan(id: string) {
     return apiFetch<{
@@ -1022,6 +1120,65 @@ export const api = {
       { method: 'PUT', body: JSON.stringify({ credentialIds }) },
     );
   },
+  listSchedules(id: string) {
+    return apiFetch<SchedulesResponse>(`/api/projects/${encodeURIComponent(id)}/schedules`);
+  },
+  createSchedule(id: string, input: ScheduleInput) {
+    return apiFetch<SchedulesResponse>(`/api/projects/${encodeURIComponent(id)}/schedules`, {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+  updateSchedule(id: string, scheduleId: string, input: ScheduleInput) {
+    return apiFetch<SchedulesResponse>(
+      `/api/projects/${encodeURIComponent(id)}/schedules/${encodeURIComponent(scheduleId)}`,
+      { method: 'PUT', body: JSON.stringify(input) },
+    );
+  },
+  setScheduleEnabled(id: string, scheduleId: string, enabled: boolean) {
+    return apiFetch<SchedulesResponse>(
+      `/api/projects/${encodeURIComponent(id)}/schedules/${encodeURIComponent(scheduleId)}`,
+      { method: 'PATCH', body: JSON.stringify({ enabled }) },
+    );
+  },
+  deleteSchedule(id: string, scheduleId: string) {
+    return apiFetch<void>(
+      `/api/projects/${encodeURIComponent(id)}/schedules/${encodeURIComponent(scheduleId)}`,
+      { method: 'DELETE' },
+    );
+  },
+  listNotificationChannels(id: string) {
+    return apiFetch<NotificationChannelsResponse>(
+      `/api/projects/${encodeURIComponent(id)}/notifications`,
+    );
+  },
+  createNotificationChannel(
+    id: string,
+    input: NotificationChannelInput & { type: NotificationChannelType },
+  ) {
+    return apiFetch<NotificationChannelsResponse>(
+      `/api/projects/${encodeURIComponent(id)}/notifications`,
+      { method: 'POST', body: JSON.stringify(input) },
+    );
+  },
+  updateNotificationChannel(id: string, channelId: string, input: NotificationChannelInput) {
+    return apiFetch<NotificationChannelsResponse>(
+      `/api/projects/${encodeURIComponent(id)}/notifications/${encodeURIComponent(channelId)}`,
+      { method: 'PUT', body: JSON.stringify(input) },
+    );
+  },
+  testNotificationChannel(id: string, channelId: string) {
+    return apiFetch<NotificationChannelsResponse>(
+      `/api/projects/${encodeURIComponent(id)}/notifications/${encodeURIComponent(channelId)}/test`,
+      { method: 'POST' },
+    );
+  },
+  deleteNotificationChannel(id: string, channelId: string) {
+    return apiFetch<void>(
+      `/api/projects/${encodeURIComponent(id)}/notifications/${encodeURIComponent(channelId)}`,
+      { method: 'DELETE' },
+    );
+  },
   deleteProject(id: string) {
     return apiFetch<void>(`/api/projects/${encodeURIComponent(id)}`, {
       method: 'DELETE',
@@ -1030,15 +1187,16 @@ export const api = {
 
   // Settings / System Policy
   getPolicy() {
-    return apiFetch<{ policy: SystemPolicyRecord }>('/api/settings/policy');
+    return apiFetch<PolicyResponse>('/api/settings/policy');
   },
   updatePolicy(payload: {
     imageAllowlist?: string[];
     egressAllowlist?: string[];
     resourceLimits?: ResourceLimitsConfig;
     defectdojoConfig?: DefectDojoConfig;
+    defaultTimezone?: string;
   }) {
-    return apiFetch<{ policy: SystemPolicyRecord }>('/api/settings/policy', {
+    return apiFetch<PolicyResponse>('/api/settings/policy', {
       method: 'PUT',
       body: JSON.stringify(payload),
     });

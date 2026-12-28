@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { api, type ManagedUserRecord } from '@/lib/api';
+import { ResetPasswordDialog } from './ResetPasswordDialog';
 
 interface UserManagementCardProps {
   currentUserId: string;
@@ -28,6 +29,7 @@ export function UserManagementCard({
   const [creating, setCreating] = useState(false);
 
   const [deletingUser, setDeletingUser] = useState<ManagedUserRecord | null>(null);
+  const [resettingUser, setResettingUser] = useState<ManagedUserRecord | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
@@ -191,6 +193,15 @@ export function UserManagementCard({
               {u.id === currentUserId ? (
                 <span className="shrink-0 text-[11px] text-slate-400">บัญชีของคุณ</span>
               ) : (
+                <div className="flex shrink-0 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setResettingUser(u)}
+                  aria-label={`รีเซ็ตรหัสผ่านของ ${u.email}`}
+                  className="rounded border border-slate-700 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-surface-800"
+                >
+                  รีเซ็ตรหัสผ่าน
+                </button>
                 <button
                   type="button"
                   onClick={() => {
@@ -202,10 +213,22 @@ export function UserManagementCard({
                 >
                   ลบ
                 </button>
+                </div>
               )}
             </li>
           ))}
         </ul>
+      )}
+
+      {resettingUser && (
+        <ResetPasswordDialog
+          user={resettingUser}
+          onClose={() => setResettingUser(null)}
+          onDone={() => {
+            onNotice(`รีเซ็ตรหัสผ่านของ ${resettingUser.email} แล้ว ส่งรหัสใหม่ให้ผู้ใช้และแจ้งให้เปลี่ยนหลังเข้าสู่ระบบ`);
+            setResettingUser(null);
+          }}
+        />
       )}
 
       {deletingUser && (

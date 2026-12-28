@@ -58,6 +58,7 @@ interface PerArtifactRecord {
   files: string[];
   findings: NormalizedFinding[];
   dojoItems: DojoImportItem[];
+  tools: string[];
 }
 
 export interface DojoImportItem {
@@ -72,6 +73,8 @@ export interface ExtractedArtifactsResult {
   findings: NormalizedFinding[];
   counts: SeverityCounts;
   dojoItems: DojoImportItem[];
+  /** Tools whose report could be read, also when it lists no findings. */
+  tools: string[];
 }
 
 function isWithinRoot(rootRealPath: string, candidatePath: string): boolean {
@@ -281,6 +284,7 @@ export class ScanArtifactCollector {
     const files: string[] = [];
     const findings: NormalizedFinding[] = [];
     const dojoItems: DojoImportItem[] = [];
+    const tools: string[] = [];
 
     for (const sourceRealPath of safeSources) {
       if (!isWithinRoot(workspaceRealPath, sourceRealPath)) {
@@ -303,6 +307,7 @@ export class ScanArtifactCollector {
       const entryFiles: string[] = [targetPath];
       const entryFindings: NormalizedFinding[] = [];
       const entryDojoItems: DojoImportItem[] = [];
+      const entryTools: string[] = [];
 
       const fileStat = await lstat(targetPath).catch(() => null);
       if (fileStat && fileStat.size <= MAX_REPORT_PARSE_BYTES) {
@@ -311,6 +316,7 @@ export class ScanArtifactCollector {
           const parsed = parseReportAuto(rawContent, basename(targetPath));
           if (parsed) {
             entryFindings.push(...parsed.findings);
+            entryTools.push(...(parsed.tools ?? [parsed.tool]));
             if (parsed.dojoGenericJson) {
               // Source format has no fitting DefectDojo parser: upload a generated Generic Findings
               // file (kept next to the original artifact) instead of the raw report.
@@ -365,11 +371,13 @@ export class ScanArtifactCollector {
         files: entryFiles,
         findings: entryFindings,
         dojoItems: entryDojoItems,
+        tools: entryTools,
       });
 
       files.push(...entryFiles);
       findings.push(...entryFindings);
       dojoItems.push(...entryDojoItems);
+      tools.push(...entryTools);
     }
 
     return {
@@ -377,6 +385,7 @@ export class ScanArtifactCollector {
       findings,
       counts: computeSeverityCounts(findings),
       dojoItems,
+      tools: [...tools].sort(),
     };
   }
 
@@ -384,6 +393,7 @@ export class ScanArtifactCollector {
     const fileSet = new Set<string>();
     const findings: NormalizedFinding[] = [];
     const dojoItems: DojoImportItem[] = [];
+    const tools: string[] = [];
 
     for (const record of this.recordsByTarget.values()) {
       for (const file of record.files) {
@@ -391,6 +401,7 @@ export class ScanArtifactCollector {
       }
       findings.push(...record.findings);
       dojoItems.push(...record.dojoItems);
+      tools.push(...record.tools);
     }
 
     return {
@@ -398,6 +409,7 @@ export class ScanArtifactCollector {
       findings,
       counts: computeSeverityCounts(findings),
       dojoItems,
+      tools: [...tools].sort(),
     };
   }
 }
