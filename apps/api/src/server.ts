@@ -24,6 +24,11 @@ import { registerProjectRoutes } from './routes/projects.js';
 import { registerProjectMemberRoutes } from './routes/project-members.js';
 import { registerProjectGroupRoutes } from './routes/project-groups.js';
 import { registerGitRoutes } from './routes/git.js';
+import { registerScanScheduleRoutes } from './routes/scan-schedules.js';
+import { registerNotificationRoutes } from './routes/notifications.js';
+import { startNotifications } from './services/notifications/dispatcher.js';
+import { createSender } from './services/notifications/sender.js';
+import { startScheduler } from './services/scan-scheduler.js';
 
 export async function buildServer() {
   const config = loadConfig();
@@ -73,12 +78,25 @@ export async function buildServer() {
   await registerProjectMemberRoutes(app, db);
   await registerProjectGroupRoutes(app, db);
   await registerGitRoutes(app, db, config.masterEncryptionKey);
-  await registerSettingsRoutes(app, db, config.egressAllowlistFile);
+  await registerSettingsRoutes(app, db, config.egressAllowlistFile, config.workerConcurrency);
+  await registerScanScheduleRoutes(app, db);
+  const send = createSender(config.notifications, config.masterEncryptionKey);
+  await registerNotificationRoutes(app, db, {
+    config: config.notifications,
+    vaultKey: config.masterEncryptionKey,
+    send,
+    limiter,
+  });
   await seedDefaultSystemData(db, app.log);
   await keepBackfillingProjectOwners(db, (message) => app.log.info(message));
   await syncEgressAllowlistFromDb(db, config.egressAllowlistFile, app.log);
 
+  const stopScheduler = startScheduler(db, queueService.enqueueScan, app.log);
+  const stopNotifications = startNotifications(db, send, config.notifications.webPublicUrl, app.log);
+
   app.addHook('onClose', async () => {
+    stopScheduler();
+    stopNotifications();
     attemptStore.close();
     await queueService.close();
     await pool.end();

@@ -15,20 +15,33 @@ async function loadGuide(): Promise<string> {
   return fs.readFile(filePath, 'utf8');
 }
 
+function textOf(node: React.ReactNode): string {
+  if (Array.isArray(node)) return node.map(textOf).join('');
+  if (React.isValidElement<{ children?: React.ReactNode }>(node)) return textOf(node.props.children);
+  return typeof node === 'string' ? node : '';
+}
+
+/** Same ids as GitHub gives, so links inside the guide work in both places. */
+const headingId = (children: React.ReactNode) =>
+  textOf(children)
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N} _-]/gu, '')
+    .replaceAll(' ', '-');
+
 const components = {
   h1: (props: React.ComponentProps<'h1'>) => (
     <h1 className="mb-4 mt-2 text-2xl font-semibold tracking-tight text-white" {...props} />
   ),
   h2: (props: React.ComponentProps<'h2'>) => (
     <h2
-      className="mb-3 mt-8 border-b border-slate-800 pb-2 text-xl font-semibold text-white"
+      id={headingId(props.children)}
+      className="mb-3 mt-8 scroll-mt-4 border-b border-slate-800 pb-2 text-xl font-semibold text-white"
       {...props}
     />
   ),
   h3: (props: React.ComponentProps<'h3'>) => (
-    // The id lets links inside the guide reach a plain-text heading
     <h3
-      id={typeof props.children === 'string' ? props.children.toLowerCase().replaceAll(' ', '-') : undefined}
+      id={headingId(props.children)}
       className="mb-2 mt-6 scroll-mt-4 text-base font-semibold text-cyan-300"
       {...props}
     />

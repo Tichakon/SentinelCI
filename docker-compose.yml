@@ -85,6 +85,16 @@ services:
       ARTIFACTS_DIR: /app/artifacts
       ARTIFACT_RETENTION_DAYS: ${ARTIFACT_RETENTION_DAYS:-0}
       EGRESS_ALLOWLIST_FILE: /etc/squid/dynamic/allowed-domains.txt
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-2}
+      WEB_PUBLIC_URL: ${WEB_PUBLIC_URL:-http://localhost:3010}
+      NOTIFY_INTERNAL_HOSTS: ${NOTIFY_INTERNAL_HOSTS:-}
+      NOTIFY_EMAIL_DOMAINS: ${NOTIFY_EMAIL_DOMAINS:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
     volumes:
       - scanner_artifacts:/app/artifacts:ro
       - egress_dynamic:/etc/squid/dynamic:rw
@@ -145,6 +155,20 @@ services:
       - api
     ports:
       - "${WEB_PORT:-3010}:3000"
+    networks:
+      - scanner_egress
+
+  # Optional mailbox for testing email notifications; it keeps every message and sends none on.
+  #   docker compose --profile dev-mail up -d
+  # with SMTP_HOST=mailpit, SMTP_PORT=1025 and SMTP_FROM=sentinelci@example.com in .env
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    profiles:
+      - dev-mail
+    restart: unless-stopped
+    ports:
+      # Anyone who can open it can read the mail
+      - "127.0.0.1:${MAILPIT_PORT:-8025}:8025"
     networks:
       - scanner_egress
 

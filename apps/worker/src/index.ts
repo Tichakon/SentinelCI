@@ -33,6 +33,7 @@ import {
 import { analyzeWorkspaceEol } from './eol-scan.js';
 import { analyzeWorkspaceReadiness } from './readiness-scan.js';
 import { safeGitClone } from './clone.js';
+import { applyConcurrency } from './concurrency.js';
 import { loadConfig, type WorkerConfig } from './config.js';
 import {
   importToDefectDojo,
@@ -76,6 +77,7 @@ const SCANS_QUEUE_NAME = 'scans';
 const DEFAULT_POLICY_KEY = 'default';
 const ORPHAN_CLEANUP_INTERVAL_MS = 5 * 60 * 1000;
 const DISK_CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
+const CONCURRENCY_CHECK_INTERVAL_MS = 10 * 1000;
 const TRIVY_DB_UPDATE_TIMEOUT_SEC = 10 * 60;
 const DOJO_MANIFEST_FILENAME = 'dojo-manifest.json';
 
@@ -692,6 +694,7 @@ async function handleRunScan(
     const finalized = await finalizeScanIfNotCancelled(db, scanId, {
       status: finalStatus,
       summaryCountsJson: extracted.counts,
+      reportedTools: extracted.tools,
       defectdojoEngagementUrl: engagementUrl ?? null,
       sonarqubeUrl: sonarqubeUrl ?? null,
       errorMessage: finalError,
@@ -898,6 +901,18 @@ async function main(): Promise<void> {
     );
   }
 
+  const readMaxConcurrent = async () => {
+    const [policy] = await db
+      .select({ limits: systemPolicies.resourceLimits })
+      .from(systemPolicies)
+      .where(eq(systemPolicies.key, DEFAULT_POLICY_KEY))
+      .limit(1);
+    return policy?.limits?.maxConcurrentScans;
+  };
+  // Known before the first job is taken, so a restart never starts too many scans
+  const initial = { concurrency: config.workerConcurrency };
+  await applyConcurrency(initial, readMaxConcurrent, config.workerConcurrency);
+
   const worker = new Worker<ScanJobPayload>(
     SCANS_QUEUE_NAME,
     async (job: Job<ScanJobPayload>) => {
@@ -915,7 +930,7 @@ async function main(): Promise<void> {
     },
     {
       connection: workerConnection,
-      concurrency: config.workerConcurrency,
+      concurrency: initial.concurrency,
     },
   );
 
@@ -929,6 +944,13 @@ async function main(): Promise<void> {
   worker.on('completed', (job) => {
     console.log(`[worker] Job ${job.id} (${job.name}) completed`);
   });
+
+  // Follow the Max Concurrent setting without a restart
+  const concurrencyTimer = setInterval(
+    () => void applyConcurrency(worker, readMaxConcurrent, config.workerConcurrency),
+    CONCURRENCY_CHECK_INTERVAL_MS,
+  );
+  concurrencyTimer.unref();
 
   // Periodic orphan container cleanup every 5 minutes
   const cleanupTimer = setInterval(() => {
@@ -970,6 +992,7 @@ async function main(): Promise<void> {
     }
     shuttingDown = true;
     console.log(`[worker] Received ${signal}, shutting down...`);
+    clearInterval(concurrencyTimer);
     clearInterval(cleanupTimer);
     clearInterval(diskCleanupTimer);
     await worker.close();

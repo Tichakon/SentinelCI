@@ -8,6 +8,7 @@ import {
   hashPassword,
   lockUserChanges,
   newAccountSchema,
+  newPasswordSchema,
   requireAdmin,
 } from './auth.js';
 
@@ -68,6 +69,30 @@ export async function registerUserRoutes(app: FastifyInstance, db: Database): Pr
       return reply.code(409).send({ error: 'Email already registered' });
     }
     return reply.code(201).send({ user: created });
+  });
+
+  // Existing sessions end by themselves: every token carries the version of the password it was
+  // issued for. The new password is never logged or returned.
+  app.post('/api/users/:id/reset-password', { preHandler: requireAdmin }, async (request, reply) => {
+    const params = idParamSchema.safeParse(request.params);
+    const parsed = newPasswordSchema.safeParse(request.body);
+    if (!params.success || !parsed.success) {
+      return reply.code(400).send({ error: 'Invalid input' });
+    }
+    if (params.data.id === request.user.id) {
+      return reply.code(400).send({ error: 'Use change password for your own account' });
+    }
+    const passwordHash = await hashPassword(parsed.data.password);
+    const [updated] = await db
+      .update(users)
+      .set({ passwordHash })
+      .where(eq(users.id, params.data.id))
+      .returning({ id: users.id });
+    if (!updated) {
+      return reply.code(404).send({ error: 'User not found' });
+    }
+    request.log.info({ adminId: request.user.id, userId: updated.id }, 'Password reset by an admin');
+    return reply.code(204).send();
   });
 
   // Deleting a user removes their memberships and groups. Projects stay for the other members (an

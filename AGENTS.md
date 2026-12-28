@@ -20,7 +20,7 @@
 - **ความปลอดภัย Sandbox & Runner (Scanner Safety)** — ห้ามลดระดับความปลอดภัยของ Job Container (`Privileged: false`, `CapDrop: ['ALL']`, `no-new-privileges:true`, `ReadonlyRootfs: true`, Image Allowlist, Egress Allowlist, การบล็อก `file://` และ path traversal) หรือเปิดสิทธิ์ `docker-proxy` (`EXEC=0`, `SWARM=0`, `SECRETS=0`, `BUILD=0`) โดยไม่ได้รับอนุมัติจากผู้ใช้ก่อน
 - **การจัดการความลับ (Secrets handling)** — ห้าม print/log/commit secret ใด ๆ (`VAULT_MASTER_KEY`, `JWT_SECRET`, Git PAT/SSH Key, `DEFECTDOJO_API_TOKEN`, `SONAR_TOKEN`, รหัสผ่าน DB) และต้องผ่าน `[MASKED]` เสมอก่อนส่ง Log ออก Redis/SSE หรือบันทึกลงไฟล์; ห้ามเก็บ secret เป็น plaintext ใน DB (ต้องเข้ารหัสผ่าน `@scanner/db` `encryptSecret`/`decryptSecret` เสมอ)
 - **ทดสอบก่อนแก้ logic (TDD สำหรับ Core Logic & API Lifecycle)** — งานลอจิกสำคัญใน `packages/pipeline-core` (YAML parser, resolver, policy), `packages/report-summary` (SARIF/JSON parser, secret redaction), `packages/db` (crypto) และ security boundary ใน `apps/worker` ให้ทำ **TDD** (เขียนเทสต์ที่ยัง fail ก่อนเขียนโค้ดจริง) · **API Safety:** ห้ามใส่ write side-effect/backfill ใน `GET` endpoint และทุก route ที่มี `DELETE` + Foreign Key (`SET NULL`/`CASCADE`) ต้องมีเทสต์ lifecycle (`parent + child → DELETE parent → GET list` ไม่คืนชีพและไม่พัง) — งาน UI/หน้าเว็บไม่บังคับ TDD ให้ใช้กฎ Verification ก่อนส่งให้ผู้ใช้แทน
-- **อัปเดตคู่มือผู้ใช้เสมอ** — ทุกครั้งที่เพิ่ม/แก้ไขฟีเจอร์ผู้ใช้, หน้า UI, API หรือพฤติกรรมการสแกน ต้องอัปเดต `apps/web/content/USER_GUIDE.md` (คู่มือการใช้งานสำหรับผู้ใช้บนหน้า `/guide` ไม่ใช่คู่มือติดตั้ง) ในงาน/commit เดียวกัน
+- **อัปเดตคู่มือผู้ใช้เสมอ** — ทุกครั้งที่เพิ่ม/แก้ไขฟีเจอร์ผู้ใช้, หน้า UI, API หรือพฤติกรรมการสแกน ต้องอัปเดต `apps/web/content/USER_GUIDE.md` (คู่มือการใช้งานสำหรับผู้ใช้บนหน้า `/guide` ไม่ใช่คู่มือติดตั้ง) ในงาน/commit เดียวกัน และถ้าเปลี่ยนสิทธิ์หรือข้อกำหนดให้แก้ `docs/USER_MATRIX.md` กับ `docs/REQUIREMENTS.md` ด้วย
 - **กติกา Git (Git workflow)** — แตก branch ใหม่ก่อนเริ่มงานที่ไม่ใช่แค่แก้บั๊กเล็กน้อย และไม่ commit โดยไม่ได้รับอนุมัติ — **ยกเว้นธรรมเนียม auto-merge: งานที่ผ่าน final review ครบ (test + typecheck ผ่าน + rebuild Docker + browser verify ด้วยตัวเองแล้ว + ไม่มี Critical/Important ค้าง) ให้ commit/merge/rebuild container/push เองทันที แล้วรายงานให้ผู้ใช้ตรวจตามหลัง — ยกเว้นงานที่แก้ Security Sandbox Policy หรือ Schema/Migration หนัก ยังต้องถามก่อนทุกครั้ง** · **หลังจบงาน verify แล้ว: ลบเนื้อใน `.cursor/tmp/` ทิ้งเสมอ**
 - **ห้ามรันบนเครื่อง host** — อย่ารัน `api`, `worker`, `web`, `postgres`, `redis` หรือ `drizzle-kit` แบบรันเซิร์ฟเวอร์ตรง ๆ บนเครื่อง host ให้รันผ่าน Docker Compose เสมอ (`docker compose up -d --build`, `docker compose exec api ...`) เพื่อให้สภาพแวดล้อมตรงกับ production
 - **รับเรื่องใหม่ → brainstorm → สร้าง issue → commit/push แล้วหยุด** — เมื่อผู้ใช้โยน requirement / งานใหม่จากแชท (ยังไม่มีไฟล์ใน `.cursor/issues/` หรือยังไม่ `@` ชี้ข้อ):
@@ -35,7 +35,7 @@
   - รัน `npm test` และ `npm run typecheck` ให้ผ่าน 0 errors
   - หลังแก้โค้ดฝั่ง `api` / `worker` / `web` ต้อง `docker compose up -d --build <service>` แล้วตรวจ HTTP จริงผ่านพอร์ตฝั่ง Host (`http://localhost:3010`, `http://localhost:4000/api/health`)
   - งาน UI/frontend ต้องตรวจใน browser จริง (Playwright หรือ browser-use) ทั้ง desktop และ ~375px ดูไม่มี runtime error / layout แตก
-  - หากแก้ `packages/db/src/schema.ts` ต้องรัน `docker compose exec -T -w /app/packages/db api npx drizzle-kit push --force` ก่อน verify
+  - หากแก้ `packages/db/src/schema.ts` ต้อง push schema ก่อน verify ด้วย `docker compose run --rm -T -w /app/packages/db api npx drizzle-kit push --force` (`exec` ใช้ไม่ได้เมื่อ `api` รีสตาร์ตซ้ำเพราะขาดคอลัมน์; ใน Git Bash ต้องตั้ง `MSYS_NO_PATHCONV=1`)
 - **วิเคราะห์กฎก่อน commit** — ก่อน commit แต่ละรอบ ทบทวนบทเรียนถาวรที่เกิดซ้ำได้แล้ว merge ลง `AGENTS.md` (ไม่ append ให้บวม)
 
 ---
@@ -52,11 +52,11 @@
 
 ## โครงสร้างโปรเจกต์
 - `apps/web/` — Next.js UI (พอร์ต `3010` → `3000` ใน container) และคู่มือผู้ใช้ `apps/web/content/USER_GUIDE.md` (เรนเดอร์ที่ `/guide`)
-- `apps/api/` — Fastify REST API + SSE Log Stream (พอร์ต `4000`)
+- `apps/api/` — Fastify REST API + SSE Log Stream (พอร์ต `4000`) และงานเบื้องหลัง: ตั้งเวลาสแกน (`services/scan-scheduler.ts`) กับแจ้งเตือน (`services/notifications/`); สแกนใหม่ต้องสร้างผ่าน `services/create-scan.ts` เท่านั้น
 - `apps/worker/` — BullMQ Scan Worker + Hardened Docker Runner + Artifact Extractor + DefectDojo Sync
 - `packages/pipeline-core/` — ตัวแปลง `.gitlab-ci.yml`, `include: local` / `extends` Resolver และ Security Policy Validator
 - `packages/report-summary/` — Light Parser สำหรับ SARIF 2.1.0, Semgrep JSON, Trivy JSON, Gitleaks JSON และ DefectDojo `scan_type` Mapper
-- `packages/db/` — Drizzle ORM Schema (13 ตาราง) และ AES-256-GCM Credential Vault (`crypto.ts`); เทสต์ที่ต้องใช้ Foreign Key จริงให้ใช้ `createTestDb()` จาก `@scanner/db/testing`; สิทธิ์โปรเจกต์/สแกนตรวจผ่าน `apps/api/src/services/project-access.ts` เท่านั้น ห้ามเทียบ `projects.created_by`; ชื่อที่ส่งไป DefectDojo/SonarQube ใช้ค่าที่เก็บใน `projects` ผ่าน `apps/worker/src/scan-identity.ts` เท่านั้น ห้ามสร้างจากชื่อโปรเจกต์ เพราะชื่อซ้ำจะปิด findings ของโปรเจกต์อื่น
+- `packages/db/` — Drizzle ORM Schema (16 ตาราง) และ AES-256-GCM Credential Vault (`crypto.ts`); เทสต์ที่ต้องใช้ Foreign Key จริงให้ใช้ `createTestDb()` จาก `@scanner/db/testing`; สิทธิ์โปรเจกต์/สแกนตรวจผ่าน `apps/api/src/services/project-access.ts` เท่านั้น ห้ามเทียบ `projects.created_by`; ชื่อที่ส่งไป DefectDojo/SonarQube ใช้ค่าที่เก็บใน `projects` ผ่าน `apps/worker/src/scan-identity.ts` เท่านั้น ห้ามสร้างจากชื่อโปรเจกต์ เพราะชื่อซ้ำจะปิด findings ของโปรเจกต์อื่น
 - `infra/docker/` — `api.Dockerfile`, `worker.Dockerfile`, `web.Dockerfile`
 - `infra/egress-proxy/squid.conf` — กฎ Egress Allowlist Proxy สำหรับ Job Containers (host ภายในวง Private เปิดผ่าน `EGRESS_INTERNAL_HOSTS` เท่านั้น; เครื่องมือ Java เช่น `sonar-scanner` ไม่อ่าน `HTTPS_PROXY` ต้องส่ง `-Dsonar.scanner.proxyHost/proxyPort`)
 - `docker-compose.yml` — รันทั้งระบบ (มี profile `dev-dojo` สำหรับเปิด DefectDojo ทดสอบบนเครื่องเดียว)

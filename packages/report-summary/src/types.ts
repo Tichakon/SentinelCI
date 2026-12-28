@@ -22,6 +22,8 @@ export interface SeverityCounts {
 export interface ParsedReportSummary {
   defectDojoScanType: string;
   tool: string;
+  /** Every tool in the report when it can hold several (SARIF runs), also those without findings. */
+  tools?: string[];
   counts: SeverityCounts;
   findings: NormalizedFinding[];
   /**

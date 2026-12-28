@@ -88,6 +88,8 @@ describe('extractSafeArtifacts — SonarQube to DefectDojo Generic Findings', ()
     const result = await extractSafeArtifacts(workspace, ['sonarqube-issues.json'], dest);
 
     expect(result.dojoItems).toEqual([]);
+    // The tool did run: comparisons must be able to tell "found nothing" from "did not run"
+    expect(result.tools).toEqual(['SonarQube']);
   });
 
   it('writes a normalized Semgrep file for DefectDojo without modifying the original artifact', async () => {

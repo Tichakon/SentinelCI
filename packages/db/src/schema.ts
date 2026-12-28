@@ -1,8 +1,23 @@
-import { index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { boolean, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 export type UserRole = 'admin' | 'member';
 export type ProjectRole = 'owner' | 'editor' | 'viewer';
 export type CredentialType = 'git_pat' | 'git_ssh' | 'scanner_secret';
+
+export type ScanTrigger = 'manual' | 'schedule';
+export type ScheduleFrequency = 'daily' | 'weekly';
+/** Why a schedule stopped by itself. Someone who may scan has to save it again. */
+export type SchedulePausedReason =
+  | 'user_missing'
+  | 'no_access'
+  | 'repo_changed'
+  | 'credential_unusable'
+  | 'template_missing';
+export type NotificationChannelType = 'webhook' | 'teams' | 'email';
+export type NotificationEvent = 'scan_failed' | 'new_critical_high' | 'scan_completed';
+export type NotificationDeliveryStatus = 'pending' | 'sent' | 'failed';
+
+export const DEFAULT_TIMEZONE = 'Asia/Bangkok';
 
 export interface ScanSummaryCounts {
   critical?: number;
@@ -216,6 +231,43 @@ export const credentialShares = pgTable(
   ],
 );
 
+/** Recurring scans. Each run uses the access and secrets of `responsibleUserId`, checked every time. */
+export const scanSchedules = pgTable(
+  'scan_schedules',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    // Repository when the schedule was saved: a changed project URL must not receive the credential
+    repoUrl: text('repo_url').notNull(),
+    branch: text('branch').notNull(),
+    templateId: uuid('template_id').references(() => templates.id, { onDelete: 'set null' }),
+    credentialId: uuid('credential_id').references(() => credentials.id, { onDelete: 'set null' }),
+    // Tell "none chosen" apart from "chosen, but deleted since"
+    usesTemplate: boolean('uses_template').notNull().default(false),
+    usesCredential: boolean('uses_credential').notNull().default(false),
+    frequency: text('frequency').$type<ScheduleFrequency>().notNull(),
+    // 0 = Sunday; only for weekly schedules
+    weekday: integer('weekday'),
+    // HH:MM in `timezone`
+    timeOfDay: text('time_of_day').notNull(),
+    timezone: text('timezone').notNull(),
+    enabled: boolean('enabled').notNull().default(true),
+    pausedReason: text('paused_reason').$type<SchedulePausedReason>(),
+    responsibleUserId: uuid('responsible_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    nextRunAt: timestamp('next_run_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index('scan_schedules_project_idx').on(table.projectId),
+    index('scan_schedules_next_run_idx').on(table.nextRunAt),
+  ],
+);
+
 export const scans = pgTable('scans', {
   id: uuid('id').defaultRandom().primaryKey(),
   projectId: uuid('project_id').references(() => projects.id, { onDelete: 'set null' }),
@@ -237,6 +289,12 @@ export const scans = pgTable('scans', {
   errorMessage: text('error_message'),
   // Repo paths skipped at clone time for this scan (null = clone everything)
   ignorePaths: jsonb('ignore_paths').$type<string[]>(),
+  trigger: text('trigger').$type<ScanTrigger>().notNull().default('manual'),
+  scheduleId: uuid('schedule_id').references(() => scanSchedules.id, { onDelete: 'set null' }),
+  // Tool of every readable report, also when it found nothing (null = older scan)
+  reportedTools: jsonb('reported_tools').$type<string[]>(),
+  // Set for new scans and cleared once notifications are queued; false keeps old scans silent
+  notifyPending: boolean('notify_pending').notNull().default(false),
   startedAt: timestamp('started_at', { withTimezone: true }),
   finishedAt: timestamp('finished_at', { withTimezone: true }),
   createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
@@ -273,6 +331,50 @@ export const scanFindings = pgTable('scan_findings', {
   description: text('description'),
 });
 
+export const notificationChannels = pgTable(
+  'notification_channels',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    type: text('type').$type<NotificationChannelType>().notNull(),
+    name: text('name').notNull(),
+    // Webhook addresses often contain a token: encrypted like credentials, only the host is shown
+    encryptedUrl: text('encrypted_url'),
+    urlHost: text('url_host'),
+    recipients: jsonb('recipients').$type<string[]>(),
+    events: jsonb('events').$type<NotificationEvent[]>().notNull(),
+    enabled: boolean('enabled').notNull().default(true),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('notification_channels_project_idx').on(table.projectId)],
+);
+
+/** One row per channel and scan (scan_id is null for test messages). */
+export const notificationDeliveries = pgTable(
+  'notification_deliveries',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    channelId: uuid('channel_id')
+      .notNull()
+      .references(() => notificationChannels.id, { onDelete: 'cascade' }),
+    scanId: uuid('scan_id').references(() => scans.id, { onDelete: 'cascade' }),
+    events: jsonb('events').$type<NotificationEvent[]>().notNull(),
+    status: text('status').$type<NotificationDeliveryStatus>().notNull().default('pending'),
+    attempts: integer('attempts').notNull().default(0),
+    nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).defaultNow().notNull(),
+    lastError: text('last_error'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('notification_deliveries_channel_scan_uidx').on(table.channelId, table.scanId),
+    index('notification_deliveries_due_idx').on(table.status, table.nextAttemptAt),
+  ],
+);
+
 export const systemPolicies = pgTable('system_policies', {
   id: uuid('id').defaultRandom().primaryKey(),
   key: text('key').notNull().unique().default('default'),
@@ -280,5 +382,7 @@ export const systemPolicies = pgTable('system_policies', {
   egressAllowlist: jsonb('egress_allowlist').$type<string[]>().notNull().default([]),
   resourceLimits: jsonb('resource_limits').$type<ResourceLimitsConfig>().notNull().default({}),
   defectdojoConfig: jsonb('defectdojo_config').$type<DefectDojoConfig>().notNull().default({}),
+  // Preselected for new scan schedules; existing schedules keep their own
+  defaultTimezone: text('default_timezone').notNull().default(DEFAULT_TIMEZONE),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });

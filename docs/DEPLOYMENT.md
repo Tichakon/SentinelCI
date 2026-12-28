@@ -21,6 +21,7 @@
 Profile เสริมสำหรับทดสอบบนเครื่องเดียว (ไม่ใช้ใน Production):
 - `dev-dojo` เปิด DefectDojo ในเครื่อง (พอร์ต `8081`)
 - `dev-sonar` เปิด SonarQube Community ในเครื่อง (พอร์ต `9000`)
+- `dev-mail` เปิด Mailpit กล่องอีเมลสำหรับทดสอบการแจ้งเตือน (พอร์ต `8025` เฉพาะเครื่องตัวเอง) ดูหัวข้อ "ทดสอบการแจ้งเตือนทางอีเมล"
 
 Production ควรใช้ DefectDojo และ SonarQube ที่มีอยู่แล้วบนเซิร์ฟเวอร์อื่น และตั้งค่า URL ผ่าน `.env`
 
@@ -89,7 +90,11 @@ cp .env.example .env
 | `ALLOW_REGISTRATION` | `false` | เปิดให้สมัครสมาชิกเองหรือไม่ บัญชีแรกของระบบสมัครได้เสมอและเป็น `admin` จึงควรสมัครทันทีหลังติดตั้ง จากนั้นให้ admin สร้างบัญชีอื่น |
 | `TRUST_PROXY` | ว่าง | IP หรือช่วง IP ของ Reverse Proxy คั่นด้วยจุลภาค ใช้หา IP จริงของผู้ใช้เพื่อจำกัดการเข้าสู่ระบบ ดูหัวข้อ 8 |
 | `ALLOW_INSECURE_DEFAULTS` | `false` | ยอมให้ใช้ค่าลับที่เผยแพร่ใน repo ใช้เฉพาะเครื่องทดลองที่ไม่มีข้อมูลจริง |
-| `WORKER_CONCURRENCY` | `2` | จำนวนงานสแกนที่รันพร้อมกันต่อ worker ปรับตาม CPU/RAM |
+| `WORKER_CONCURRENCY` | `2` | จำนวนงานสแกนที่เครื่องรันพร้อมกันได้สูงสุด ปรับตาม CPU/RAM ช่อง **Max Concurrent** ใน `/settings` ลดค่าได้แต่เพิ่มเกินนี้ไม่ได้ |
+| `WEB_PUBLIC_URL` | `http://localhost:3010` | URL ที่ผู้ใช้เปิดหน้าเว็บ ใช้สร้างลิงก์ในข้อความแจ้งเตือน |
+| `NOTIFY_INTERNAL_HOSTS` | ว่าง | host ภายในองค์กรที่การแจ้งเตือนส่งไปได้ (IP วง Private และ `http` ได้) คั่นด้วยจุลภาค รับเฉพาะชื่อเต็ม **เจ้าของโปรเจกต์ทุกคนส่งข้อความไปที่ host เหล่านี้ได้** |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | ว่าง / `587` / `false` | เซิร์ฟเวอร์อีเมลสำหรับแจ้งเตือน ถ้าไม่ตั้ง `SMTP_HOST` ช่องทางอีเมลจะใช้ไม่ได้ ถ้าตั้งต้องมี `SMTP_FROM` ใช้ `SMTP_SECURE=true` กับพอร์ต `465` เมื่อมี `SMTP_USER` ระบบบังคับเข้ารหัสการเชื่อมต่อ |
+| `NOTIFY_EMAIL_DOMAINS` | ว่าง | จำกัดโดเมนของผู้รับอีเมล คั่นด้วยจุลภาค ว่างคือส่งได้ทุกโดเมน ควรตั้งถ้าใช้ภายในองค์กร |
 | `WORKSPACE_ORPHAN_MAX_AGE_HOURS` | `6` | อายุขั้นต่ำ (ชั่วโมง) ของโฟลเดอร์ `scanner-ws-*` ที่ค้างก่อนถูก worker กวาดทิ้งในรอบรายชั่วโมง (ตอน worker เริ่มระบบจะกวาดทันทีเฉพาะสแกนที่ไม่ได้อยู่สถานะ `running`/`queued`) |
 | `ARTIFACT_RETENTION_DAYS` | `0` | จำนวนวันเก็บไฟล์ Artifacts ใต้ `/app/artifacts/<scanId>/` (`0` = ไม่ลบอัตโนมัติ); เมื่อเปิดใช้งาน ระบบจะ **ไม่ลบ** ผลสแกนล่าสุดที่สำเร็จของแต่ละโปรเจกต์ และไม่ลบงานที่กำลังรันอยู่ |
 | `JOB_NETWORK_NAME` | `<ชื่อโปรเจกต์>_scanner_jobs` | ชื่อ Docker network ที่ Job Container ใช้ (แยกออกจาก `scanner_internal` ที่มี `docker-proxy`/DB/Redis) ปกติไม่ต้องตั้ง |
@@ -193,13 +198,17 @@ docker compose up -d --build web
 ```bash
 cd security
 git pull origin main
-docker compose up -d --build
-docker compose exec -T -w /app/packages/db api npx drizzle-kit push --force
+docker compose build
+docker compose stop api worker
+docker compose run --rm -T -w /app/packages/db api npx drizzle-kit push --force
+docker compose up -d
 docker compose exec -T -w /app/apps/api api npx tsx src/scripts/bind-existing-secrets.ts
 docker compose restart api worker
 ```
 
 `bind-existing-secrets.ts` ใช้ตอนอัปเดตมาเป็นเวอร์ชันที่เลือก Secret ตามโปรเจกต์ โดยผูก Scanner Secret ของเจ้าของเข้ากับโปรเจกต์เดิม เพื่อให้สแกนได้เหมือนเดิม ให้รันก่อนเปิดให้ผู้ใช้เข้าใช้งาน ถ้ามีโปรเจกต์ใดเลือก Secret ไว้แล้ว สคริปต์จะไม่แก้อะไร จึงรันซ้ำได้
+
+**เวอร์ชันที่มีการตั้งเวลาและการแจ้งเตือน (042, 044, 047–049):** เพิ่มตาราง `scan_schedules`, `notification_channels`, `notification_deliveries` และคอลัมน์ใน `scans` กับ `system_policies` โดยไม่แก้ข้อมูลเดิม ต้อง push schema **ก่อน** เปิด `api` ตามลำดับคำสั่งด้านบน ไม่เช่นนั้น `api` จะรีสตาร์ตซ้ำ สแกนเก่าไม่ทำให้เกิดการแจ้งเตือนย้อนหลัง และสแกนก่อนอัปเดตไม่ได้บันทึกว่าเครื่องมือใดรายงานผลว่าง ผลเทียบครั้งแรกจึงอาจขึ้นว่าเทียบไม่ได้
 
 **เวอร์ชันที่มีสมาชิกโปรเจกต์ (045):** หลัง `drizzle-kit push` ระบบจะบันทึกผู้สร้างของแต่ละโปรเจกต์เดิมเป็นเจ้าของให้เองครั้งเดียว ดู log ของ `api` หรือ `worker` ว่ามีข้อความ `Recorded the owner of ... existing project(s)` ระหว่างที่ยังไม่ได้ push หน้าโปรเจกต์และหน้าสแกนจะใช้งานไม่ได้ ให้สำรองฐานข้อมูลก่อนอัปเดตตามหัวข้อ 10
 
@@ -267,6 +276,34 @@ docker compose exec -T postgres pg_dump -U scanner gitlab_ci_scanner > backup-$(
 5. เมื่อขึ้น `Done:` แล้ว เปิดระบบด้วย `docker compose up -d` และกด **Test** ที่ Credential หนึ่งรายการ
 
 ไฟล์สำรองที่ทำก่อนเปลี่ยนยังถอดรหัสได้ด้วยคีย์เดิม ถ้าคีย์เดิมรั่วหรือเป็นคีย์เริ่มต้น ให้ลบไฟล์สำรองเก่า และออก token ใหม่ที่ต้นทาง
+
+### กู้รหัสผ่านของ Admin
+
+ใช้เมื่อไม่มี Admin คนใดเข้าสู่ระบบได้ ผู้ใช้อื่นให้ Admin รีเซ็ตจากหน้า `/settings`
+
+```bash
+docker compose exec -w /app/apps/api api npx tsx src/scripts/reset-password.ts admin@example.com
+```
+
+พิมพ์รหัสผ่านใหม่สองครั้งตามที่ถาม ตัวอักษรจะไม่แสดง เครื่องที่เข้าสู่ระบบค้างไว้จะหลุดทันที
+
+### ทดสอบการแจ้งเตือนทางอีเมล
+
+Mailpit รับอีเมลทุกฉบับไว้โดยไม่ส่งออกจริง ตั้งค่าใน `.env`
+
+```bash
+SMTP_HOST=mailpit
+SMTP_PORT=1025
+SMTP_FROM=sentinelci@example.com
+```
+
+แล้วรัน
+
+```bash
+docker compose --profile dev-mail up -d
+```
+
+เปิดดูอีเมลที่ `http://localhost:8025` เมื่อใช้งานจริงให้เปลี่ยน `SMTP_*` เป็นเซิร์ฟเวอร์ขององค์กร
 
 ### เปลี่ยน `POSTGRES_PASSWORD` ของระบบที่ใช้งานแล้ว
 

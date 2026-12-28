@@ -20,6 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The YAML editor is served by the `web` app instead of a public CDN, so it also works without internet access, and uses a patched `dompurify`.
 
 ### Added
+- Admins can reset another user's password in `/settings`; it ends the user's sessions and lifts a sign-in lock. `reset-password` script for a server whose only admin is locked out (issue 047).
+- Scheduled scans, daily or weekly in a chosen time zone. They run with the access of whoever last saved the schedule and stop, with a reason, when that access is gone. The default time zone is a setting (issue 048).
+- Comparison with the previous successful scan of the same branch: new, unchanged and fixed findings (issue 044).
+- Notifications per project by webhook, Microsoft Teams (Workflows) and email, for failed scans, new critical or high findings, or every scan. New settings `WEB_PUBLIC_URL`, `SMTP_*`, `NOTIFY_INTERNAL_HOSTS` and `NOTIFY_EMAIL_DOMAINS`, and a `dev-mail` profile with Mailpit for testing (issue 049).
+- User matrix and requirement spec in `docs/`, and a user guide organised by task.
 - Shared projects: owners add members by email as owner, editor or viewer; a project can have several owners, and admins can manage every project. A scan still uses only the credentials and secrets its starter may use. Adds the `project_members` table (issue 045).
 - Project readiness card on the scan result page: missing lockfile, unpinned Python packages, committed `.env`, missing `.gitignore` and `.dockerignore`. Advisory only; adds the `scans.readiness_report_json` column (issue 010).
 - Scanner secret selection per project, and sharing of a scanner secret with individual members by an admin. Two selected secrets cannot set the same variable (issues 036, 013).
@@ -30,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Deleting an account no longer deletes its projects; an admin appoints a new owner when none is left. Project groups are personal to each member (issue 045).
 
 ### Fixed
+- The Max Concurrent setting now limits how many scans run at once, up to `WORKER_CONCURRENCY`, without a restart (issue 042).
 - Projects no longer share a DefectDojo engagement or SonarQube key, which let one project's scan close the findings of another. Each project gets fixed names when it is created, independent of its display name; with a Default Product Name, engagements are separated per project. Adds `projects.defectdojo_product_name` and `projects.sonar_project_slug` (issue 046).
 - Members can scan with a YAML override. The YAML is stored with the scan instead of as a shared template, and "scan again" restores it (issue 041).
 - Scans work from a checkout folder of any name: the job network and workspace volume follow the Compose project name, without setting `JOB_NETWORK_NAME` / `WORKSPACE_VOLUME_NAME` (issue 012).
@@ -41,6 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The default pipeline builds the Gitleaks HTML report with `python:3.12-alpine` instead of the Semgrep image. Existing templates are not changed; edit `gitleaks-html` in `/templates` to match (issue 014).
 
 ### Upgrade notes
+- Run `drizzle-kit push` **before** starting the new `api`, with the commands in `docs/DEPLOYMENT.md` section 9: this version adds three tables and columns in `scans` and `system_policies`.
+- A Max Concurrent value saved earlier takes effect now. If it is lower than `WORKER_CONCURRENCY`, fewer scans run at once than before.
 - **Before updating**, set a private `JWT_SECRET` (32+ characters) and `VAULT_MASTER_KEY` in `.env`. If the vault still uses the default key, follow "Changing VAULT_MASTER_KEY" in `docs/DEPLOYMENT.md`; replacing it directly makes stored credentials unreadable.
 - Behind a reverse proxy, set `TRUST_PROXY`.
 - Everyone must sign in again once.

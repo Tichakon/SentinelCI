@@ -257,6 +257,47 @@ describe('user management', () => {
   });
 });
 
+describe('password reset by an admin', () => {
+  const [ADMIN_ID, MEMBER_ID] = [makeUser(1, 'admin').id, makeUser(2, 'member').id];
+  const member = 'user2@example.com';
+  const url = (id: string) => `/api/users/${id}/reset-password`;
+  const start = () => setup([makeUser(1, 'admin'), makeUser(2, 'member')]);
+
+  it('is admin only and validates the input', async () => {
+    const { call, login } = await start();
+    const [admin, user] = [await login('user1@example.com'), await login(member)];
+    const password = 'brand-new-pass';
+    expect((await call('POST', url(MEMBER_ID), user, { password })).statusCode).toBe(403);
+    expect((await call('POST', url(MEMBER_ID), undefined, { password })).statusCode).toBe(401);
+    expect((await call('POST', url(MEMBER_ID), admin, { password: 'short' })).statusCode).toBe(400);
+    expect((await call('POST', url('nope'), admin, { password })).statusCode).toBe(400);
+    expect((await call('POST', url(makeUser(9, 'member').id), admin, { password })).statusCode).toBe(404);
+    // Changing one's own password must keep asking for the current one
+    expect((await call('POST', url(ADMIN_ID), admin, { password })).statusCode).toBe(400);
+  });
+
+  it('replaces the password, ends sessions and reveals nothing', async () => {
+    const { call, login, tryLogin } = await start();
+    const [admin, user] = [await login('user1@example.com'), await login(member)];
+    const res = await call('POST', url(MEMBER_ID), admin, { password: 'brand-new-pass' });
+    expect(res.statusCode).toBe(204);
+    expect(res.body).toBe('');
+    expect((await call('GET', '/api/auth/me', user)).statusCode).toBe(401);
+    expect((await tryLogin(member, PASSWORD)).statusCode).toBe(401);
+    expect((await tryLogin(member, 'brand-new-pass')).statusCode).toBe(200);
+    expect((await call('GET', '/api/auth/me', admin)).statusCode).toBe(200);
+  });
+
+  it('lets a locked-out user in with the new password', async () => {
+    const { call, login, tryLogin } = await start();
+    const admin = await login('user1@example.com');
+    for (let i = 0; i < 11; i++) await tryLogin(member, 'wrong', '198.51.100.9');
+    expect((await tryLogin(member, PASSWORD, '198.51.100.9')).statusCode).toBe(429);
+    await call('POST', url(MEMBER_ID), admin, { password: 'brand-new-pass' });
+    expect((await tryLogin(member, 'brand-new-pass', '198.51.100.9')).statusCode).toBe(200);
+  });
+});
+
 describe('session lifetime', () => {
   afterEach(() => vi.useRealTimers());
 

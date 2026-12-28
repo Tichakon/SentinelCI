@@ -1,5 +1,6 @@
 import { isIP } from 'node:net';
 import { allowsInsecureDefaults, resolveVaultMasterKey } from '@scanner/db';
+import { loadNotificationConfig, type NotificationConfig } from './services/notifications/config.js';
 
 export interface AppConfig {
   port: number;
@@ -12,6 +13,9 @@ export interface AppConfig {
   egressAllowlistFile: string;
   allowRegistration: boolean;
   trustProxy: string[] | false;
+  /** Same variable as the worker's; only shown in the settings. */
+  workerConcurrency: number | null;
+  notifications: NotificationConfig;
 }
 
 type Env = Record<string, string | undefined>;
@@ -88,5 +92,7 @@ export function loadConfig(): AppConfig {
     // Closed unless explicitly enabled; the first account can always be created
     allowRegistration: process.env.ALLOW_REGISTRATION?.trim().toLowerCase() === 'true',
     trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
+    workerConcurrency: Number.parseInt(process.env.WORKER_CONCURRENCY ?? '', 10) || null,
+    notifications: loadNotificationConfig(process.env),
   };
 }

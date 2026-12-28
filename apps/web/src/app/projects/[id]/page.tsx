@@ -14,7 +14,9 @@ import {
 } from '@/lib/api';
 import { ProjectFormModal } from '@/components/ProjectFormModal';
 import { ProjectMembersCard } from '@/components/ProjectMembersCard';
+import { NotificationChannelsCard } from '@/components/NotificationChannelsCard';
 import { ProjectSecretsCard } from '@/components/ProjectSecretsCard';
+import { ScanSchedulesCard } from '@/components/ScanSchedulesCard';
 import { canScan, defaultCredentialLabel, roleLabel } from '@/lib/project-roles';
 import { toBrowsableRepoUrl } from '@/lib/repo-url';
 
@@ -249,6 +251,9 @@ export default function ProjectDetailPage() {
 
           {canScan(project.role) && <ProjectSecretsCard projectId={project.id} />}
 
+          <ScanSchedulesCard project={project} credentials={credentials} templates={templates} />
+          <NotificationChannelsCard projectId={project.id} canManage={project.role === 'owner'} />
+
           {/* Scan History Table */}
           <div className="overflow-hidden rounded-xl border border-slate-800 bg-surface-900">
             <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
@@ -293,6 +298,9 @@ export default function ProjectDetailPage() {
                               <div className="mt-0.5 font-mono text-[11px] text-slate-500">
                                 {scan.commitSha.slice(0, 10)}
                               </div>
+                            )}
+                            {scan.trigger === 'schedule' && (
+                              <div className="mt-0.5 text-[11px] text-slate-400">ตั้งเวลา</div>
                             )}
                           </td>
                           <td className="px-5 py-3.5">
